@@ -171,10 +171,14 @@ def build_sample_paper_pdf() -> bytes:
     doc = fitz.open()
     p1 = doc.new_page(width=612, height=792)
     p1.insert_text(
-        (54, 62),
-        "FlashKV: Sub-Microsecond Prefix Rollback for Speculative LLM Decoding\n"
-        "M. T. Enasraoui et al. — Systems & ML Lab (arXiv:2601.04219)",
-        fontsize=12,
+        (54, 60),
+        "FlashKV: Prefix Rollback for Speculative Decoding",
+        fontsize=15,
+    )
+    p1.insert_text(
+        (54, 84),
+        "M. T. Enasraoui et al. - Systems & ML Lab (arXiv:2601.04219)",
+        fontsize=10.5,
     )
     p1.insert_text(
         (54, 118),
@@ -294,15 +298,13 @@ def render_sidebar() -> LLMConfig:
             )
 
         # Optional button to query live models from local Ollama/llama.cpp or Cloud endpoint
-        col_ping, _col_hint = st.columns([1, 1])
-        with col_ping:
-            if st.button("Detect Models", icon=":material/search:", use_container_width=True):
-                ok, models, msg = HybridLLMEngine.check_endpoint_and_list_models(
-                    base_url=base_url, api_key=api_key
-                )
-                st.session_state["endpoint_models"] = models if ok else []
-                st.session_state["endpoint_status"] = msg
-                st.session_state["endpoint_base_url"] = base_url if ok else ""
+        if st.button("Detect Models", icon=":material/search:", use_container_width=True):
+            ok, models, msg = HybridLLMEngine.check_endpoint_and_list_models(
+                base_url=base_url, api_key=api_key
+            )
+            st.session_state["endpoint_models"] = models if ok else []
+            st.session_state["endpoint_status"] = msg
+            st.session_state["endpoint_base_url"] = base_url if ok else ""
 
         if st.session_state["endpoint_status"]:
             st.caption(st.session_state["endpoint_status"])
@@ -388,49 +390,46 @@ def render_paper_telemetry(paper: ParsedPaper, resolved_strategy: ExecutionStrat
     if paper.authors_or_header:
         st.caption(paper.authors_or_header)
 
-    c1, c2, c3, c4, c5 = st.columns(5)
+    c1, c2, c3, c4, c5 = st.columns([0.9, 1.35, 1.05, 0.95, 1.35])
     c1.metric("Pages", f"{paper.page_count}")
     c2.metric(
-        "Est. Tokens (Cleaned)",
+        "Tokens",
         f"{paper.total_tokens_cleaned:,}",
         delta=(
-            f"-{paper.reference_tokens_saved:,} ref tokens"
+            f"-{paper.reference_tokens_saved:,} refs"
             if paper.reference_tokens_saved > 0
             else "0 stripped"
         ),
         delta_color="normal",
     )
-    c3.metric("Detected Sections", f"{len(paper.sections)}")
-    c4.metric("Extracted Tables", f"{len(paper.tables)}")
+    c3.metric("Sections", f"{len(paper.sections)}")
+    c4.metric("Tables", f"{len(paper.tables)}")
     c5.metric(
-        "Active Strategy",
+        "Strategy",
         "Map-Reduce" if resolved_strategy == ExecutionStrategy.SECTION_ROUTED else "Full-Context",
     )
 
     with st.expander("Inspect Parsed Sections & Extracted Benchmark Tables", expanded=False):
-        sec_col, tbl_col = st.columns(2)
-        with sec_col:
-            st.markdown("**Detected Canonical Sections & Token Breakdown**")
-            for sec_name, sec_text in paper.sections.items():
-                st.markdown(
-                    f"- **{sec_name}**: `{len(sec_text):,}` chars "
-                    f"(~`{estimate_tokens(sec_text):,}` tokens)"
-                )
-            if paper.references_text:
-                st.markdown(
-                    f"- *Stripped References Isolated*: `{len(paper.references_text):,}` chars"
-                )
-        with tbl_col:
-            st.markdown(f"**Explicitly Extracted Benchmark Tables ({len(paper.tables)})**")
-            if not paper.tables:
-                st.info(
-                    "No explicit grid tables found; numeric metrics will be parsed from Markdown body."
-                )
-            else:
-                for tbl in paper.tables:
-                    st.markdown(f"**{tbl.table_id}** (Page {tbl.page_number}): *{tbl.caption}*")
-                    st.markdown(tbl.markdown)
-                    st.divider()
+        st.markdown("**Detected Canonical Sections & Token Breakdown**")
+        for sec_name, sec_text in paper.sections.items():
+            st.markdown(
+                f"- **{sec_name}**: `{len(sec_text):,}` chars "
+                f"(~`{estimate_tokens(sec_text):,}` tokens)"
+            )
+        if paper.references_text:
+            st.markdown(
+                f"- *Stripped References Isolated*: `{len(paper.references_text):,}` chars"
+            )
+        st.divider()
+        st.markdown(f"**Explicitly Extracted Benchmark Tables ({len(paper.tables)})**")
+        if not paper.tables:
+            st.info(
+                "No explicit grid tables found; numeric metrics will be parsed from Markdown body."
+            )
+        else:
+            for tbl in paper.tables:
+                st.markdown(f"**{tbl.table_id}** (Page {tbl.page_number}): *{tbl.caption}*")
+                st.markdown(tbl.markdown)
 
 
 def render_export_buttons(
@@ -451,7 +450,7 @@ def render_export_buttons(
         strategy_name=strategy_name,
     )
     md_slot.download_button(
-        label="Export Report (.md)",
+        label="Export .md",
         data=md_report.encode("utf-8"),
         file_name=sanitize_export_filename(paper.title, "md"),
         mime="text/markdown",
@@ -467,7 +466,7 @@ def render_export_buttons(
         strategy_name=strategy_name,
     )
     json_slot.download_button(
-        label="Export Data (.json)",
+        label="Export .json",
         data=json_report.encode("utf-8"),
         file_name=sanitize_export_filename(paper.title, "json"),
         mime="application/json",
@@ -512,7 +511,7 @@ def main() -> None:
         page_title="Paper Scalpel | Research Paper Deep Teardown Studio",
         page_icon=":material/biotech:",
         layout="wide",
-        initial_sidebar_state="expanded",
+        initial_sidebar_state="auto",
     )
 
     init_session_state()
@@ -525,7 +524,7 @@ def main() -> None:
         "or **Cloud Frontier APIs**."
     )
 
-    upload_col, sample_col = st.columns([4, 1], vertical_alignment="bottom")
+    upload_col, sample_col = st.columns([3.2, 1.3], vertical_alignment="bottom")
     with upload_col:
         uploaded_file = st.file_uploader(
             "Drag and drop a Research Paper PDF",
@@ -540,7 +539,7 @@ def main() -> None:
                 st.rerun()
         else:
             if st.button(
-                "Load Sample Paper",
+                "Load Sample",
                 icon=":material/description:",
                 use_container_width=True,
                 help="Parse an in-memory multi-column benchmark paper offline (no API key needed).",
@@ -555,7 +554,7 @@ def main() -> None:
         pdf_bytes = bytes(st.session_state["sample_pdf_bytes"])
     else:
         st.info(
-            "Upload a research paper PDF above, or click **Load Sample Paper** to inspect parsed "
+            "Upload a research paper PDF above, or click **Load Sample** to inspect parsed "
             "sections, benchmark tables, and the 5-tab workspace layout immediately."
         )
         return
@@ -588,7 +587,7 @@ def main() -> None:
     action_col1, action_col2, action_col3 = st.columns([2, 1, 1])
     with action_col1:
         run_all_clicked = st.button(
-            "Run Full 4-Module Technical Teardown",
+            "Run 4-Module Teardown",
             icon=":material/play_arrow:",
             type="primary",
             use_container_width=True,
@@ -601,11 +600,11 @@ def main() -> None:
     # 5 Interactive Workspace Tabs
     tab_summary, tab_math, tab_bench, tab_critique, tab_chat = st.tabs(
         [
-            "1. Executive Summary",
-            "2. Topics & Math",
-            "3. Benchmarks & Ablations",
-            "4. Bottlenecks & Critique",
-            "5. Chat with Paper",
+            "Summary",
+            "Topics & Math",
+            "Benchmarks",
+            "Critique",
+            "Paper Q&A",
         ]
     )
 
@@ -628,7 +627,7 @@ def main() -> None:
     for module, tab_obj in tab_map.items():
         with tab_obj:
             if not run_all_clicked:
-                hdr_col, btn_col = st.columns([4, 1])
+                hdr_col, btn_col = st.columns([3.2, 1.3])
                 with hdr_col:
                     st.subheader(MODULE_TITLES[module])
                 with btn_col:
