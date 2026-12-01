@@ -10,6 +10,14 @@
 
 Layout-aware academic PDF parser and technical analysis tool built with Streamlit and PyMuPDF. Extracts two-column text, LaTeX equations, and benchmark tables cleanly, then runs structured analysis using either local LLMs (Ollama / llama.cpp) or OpenAI-compatible cloud APIs — automatically choosing between full-context passes and section-routed map-reduce to fit smaller VRAM/context budgets.
 
+## Preview
+
+![Paper Scalpel Demo](docs/assets/demo.gif)
+
+| Desktop (1440×900) | Mobile (390×844) |
+| :---: | :---: |
+| ![Desktop](docs/assets/desktop.png) | ![Mobile](docs/assets/mobile.png) |
+
 ## Features
 
 ### 1. Layout-Aware Academic PDF & Table Parser (`parser.py`)
