@@ -156,10 +156,66 @@ def init_session_state() -> None:
         "endpoint_status": "",
         "endpoint_base_url": "",
         "last_provider": None,
+        "sample_pdf_bytes": None,
+        "sample_pdf_name": "",
     }
     for key, val in defaults.items():
         if key not in st.session_state:
             st.session_state[key] = val
+
+
+def build_sample_paper_pdf() -> bytes:
+    """Builds a compact, multi-section academic benchmark PDF in memory for demo inspection."""
+    import fitz
+
+    doc = fitz.open()
+    p1 = doc.new_page(width=612, height=792)
+    p1.insert_text(
+        (54, 62),
+        "FlashKV: Sub-Microsecond Prefix Rollback for Speculative LLM Decoding\n"
+        "M. T. Enasraoui et al. — Systems & ML Lab (arXiv:2601.04219)",
+        fontsize=12,
+    )
+    p1.insert_text(
+        (54, 118),
+        "Abstract\n"
+        "Speculative decoding accelerates autoregressive transformer inference by validating\n"
+        "k draft tokens in parallel. Existing engines deep-copy the KV cache upon rejection,\n"
+        "introducing O(L * H * d) memory copy overhead. We propose pointer-rewind KV rollback,\n"
+        "reducing rejection latency from 88.93 us to 0.21 us (418x speedup) while preserving\n"
+        "1.000000 cosine parity with PyTorch FP32 reference outputs.\n\n"
+        "1. Introduction\n"
+        "Large language models face severe memory-bandwidth bottlenecks on edge CPUs.\n"
+        "Eliminating heap copies on draft rejection removes latency variance under multi-token\n"
+        "speculation windows k in {1, 4, 5}.\n\n"
+        "2. Methodology\n"
+        "Let C_t denote the contiguous KV arena at sequence cursor t. Rejecting m draft\n"
+        "tokens updates only the scalar length register: t' = t - m, with zero buffer moves.\n"
+        "Forward attention masks read strictly [0, t'), ensuring bit-exact Eq. (1) invariance.",
+        fontsize=10.5,
+    )
+    p2 = doc.new_page(width=612, height=792)
+    p2.insert_text(
+        (54, 62),
+        "3. Experiments & Benchmarks\n"
+        "Table 1: CPU latency and output parity across draft window k (AVX2 + OpenMP).\n\n"
+        "| System / Metric | PyTorch Eager | FlashKV C++ | Speedup |\n"
+        "| --- | --- | --- | --- |\n"
+        "| KV Rollback | 88.93 us | 0.21 us | 418.0x |\n"
+        "| Model Load | 1200.0 ms | 68.87 ms | 17.4x |\n"
+        "| Draft (k=4) | 114.70 ms | 96.12 ms | 1.19x |\n"
+        "| Draft (k=5) | 145.65 ms | 117.64 ms | 1.24x |\n\n"
+        "4. Limitations & Conclusion\n"
+        "Current kernels target single-batch CPU execution; batched continuous PagedAttention\n"
+        "remains planned future work. Pointer-rewind rollback achieves exact deterministic outputs.\n\n"
+        "References\n"
+        "[1] Leviathan et al., Fast Inference from Transformers via Speculative Decoding, ICML 2023.\n"
+        "[2] Dao et al., FlashAttention-2, ICLR 2024.",
+        fontsize=10.5,
+    )
+    pdf_bytes = doc.tobytes()
+    doc.close()
+    return pdf_bytes
 
 
 @st.cache_data(show_spinner=False)
@@ -172,8 +228,8 @@ def cached_parse_pdf(pdf_bytes: bytes, strip_references: bool) -> ParsedPaper:
 def render_sidebar() -> LLMConfig:
     """Renders the Hybrid Local + Cloud LLM configuration sidebar."""
     with st.sidebar:
-        st.title("⚙️ Inference Engine")
-        st.caption("Switch seamlessly between Local VRAM & Cloud Frontier APIs")
+        st.title("Inference Engine")
+        st.caption("Route between local VRAM models and frontier cloud APIs")
 
         backend_category = st.radio(
             "Inference Backend",
@@ -228,7 +284,7 @@ def render_sidebar() -> LLMConfig:
             and selected_provider != ProviderMode.CUSTOM_ENDPOINT
         ):
             api_key = "local-no-key-required"
-            st.caption("🔒 **Local Mode Active:** No API key required; data stays on-device.")
+            st.caption("Local Mode Active: no API key required; data stays on-device.")
         else:
             api_key = st.text_input(
                 "API Key",
@@ -240,7 +296,7 @@ def render_sidebar() -> LLMConfig:
         # Optional button to query live models from local Ollama/llama.cpp or Cloud endpoint
         col_ping, _col_hint = st.columns([1, 1])
         with col_ping:
-            if st.button("🔍 Detect Models", use_container_width=True):
+            if st.button("Detect Models", icon=":material/search:", use_container_width=True):
                 ok, models, msg = HybridLLMEngine.check_endpoint_and_list_models(
                     base_url=base_url, api_key=api_key
                 )
@@ -267,7 +323,7 @@ def render_sidebar() -> LLMConfig:
             )
 
         st.divider()
-        st.subheader("🧠 Execution & VRAM Strategy")
+        st.subheader("Execution & VRAM Strategy")
 
         execution_strategy = st.selectbox(
             "Execution Mode",
@@ -328,7 +384,7 @@ def render_sidebar() -> LLMConfig:
 
 def render_paper_telemetry(paper: ParsedPaper, resolved_strategy: ExecutionStrategy) -> None:
     """Renders paper metadata metrics and expandable section/table inspectors."""
-    st.markdown(f"### 📄 {paper.title}")
+    st.markdown(f"### {paper.title}")
     if paper.authors_or_header:
         st.caption(paper.authors_or_header)
 
@@ -351,7 +407,7 @@ def render_paper_telemetry(paper: ParsedPaper, resolved_strategy: ExecutionStrat
         "Map-Reduce" if resolved_strategy == ExecutionStrategy.SECTION_ROUTED else "Full-Context",
     )
 
-    with st.expander("🔎 Inspect Parsed Sections & Extracted Benchmark Tables", expanded=False):
+    with st.expander("Inspect Parsed Sections & Extracted Benchmark Tables", expanded=False):
         sec_col, tbl_col = st.columns(2)
         with sec_col:
             st.markdown("**Detected Canonical Sections & Token Breakdown**")
@@ -395,10 +451,11 @@ def render_export_buttons(
         strategy_name=strategy_name,
     )
     md_slot.download_button(
-        label="📥 Export Report (.md)",
+        label="Export Report (.md)",
         data=md_report.encode("utf-8"),
         file_name=sanitize_export_filename(paper.title, "md"),
         mime="text/markdown",
+        icon=":material/download:",
         use_container_width=True,
         disabled=not has_results,
     )
@@ -410,10 +467,11 @@ def render_export_buttons(
         strategy_name=strategy_name,
     )
     json_slot.download_button(
-        label="📦 Export Data (.json)",
+        label="Export Data (.json)",
         data=json_report.encode("utf-8"),
         file_name=sanitize_export_filename(paper.title, "json"),
         mime="application/json",
+        icon=":material/code:",
         use_container_width=True,
         disabled=not has_results,
     )
@@ -429,7 +487,7 @@ def run_and_stream_module(
         try:
             stream_gen, telemetry = analyzer.stream_module_analysis(module)
             st.caption(
-                f"⚡ **Routing Telemetry:** Strategy=`{telemetry['strategy']}` | "
+                f"**Routing Telemetry:** Strategy=`{telemetry['strategy']}` | "
                 f"Sections=`{', '.join(telemetry['routed_sections'])}` | "
                 f"Input Context=`~{telemetry['context_tokens']:,} tokens` | "
                 f"Model=`{telemetry['model']}`"
@@ -441,7 +499,7 @@ def run_and_stream_module(
             reasoning_trace = analyzer.engine.last_reasoning_content.strip()
             if reasoning_trace:
                 st.session_state["module_reasoning"][module.value] = reasoning_trace
-                with st.expander("🧠 Model Reasoning Trace", expanded=False):
+                with st.expander("Model Reasoning Trace", expanded=False):
                     st.markdown(reasoning_trace)
             else:
                 st.session_state["module_reasoning"].pop(module.value, None)
@@ -451,8 +509,8 @@ def run_and_stream_module(
 
 def main() -> None:
     st.set_page_config(
-        page_title="Paper Scalpel — Research Paper Deep Teardown Studio",
-        page_icon="🔬",
+        page_title="Paper Scalpel | Research Paper Deep Teardown Studio",
+        page_icon=":material/biotech:",
         layout="wide",
         initial_sidebar_state="expanded",
     )
@@ -460,27 +518,48 @@ def main() -> None:
     init_session_state()
     llm_config = render_sidebar()
 
-    st.title("🔬 Paper Scalpel: Research Paper Deep Technical Analyzer")
+    st.title("Paper Scalpel: Research Paper Technical Analyzer")
     st.markdown(
         "Upload any multi-column academic PDF to extract reading-order LaTeX & benchmark tables, "
         "then run an anti-hallucination architectural teardown via **Local AI (Ollama / llama.cpp)** "
         "or **Cloud Frontier APIs**."
     )
 
-    uploaded_file = st.file_uploader(
-        "Drag and drop a Research Paper PDF",
-        type=["pdf"],
-        help="Supports multi-column arXiv, NeurIPS, ICML, ICLR, CVPR, ACL, and IEEE PDFs.",
-    )
+    upload_col, sample_col = st.columns([4, 1], vertical_alignment="bottom")
+    with upload_col:
+        uploaded_file = st.file_uploader(
+            "Drag and drop a Research Paper PDF",
+            type=["pdf"],
+            help="Supports multi-column arXiv, NeurIPS, ICML, ICLR, CVPR, ACL, and IEEE PDFs.",
+        )
+    with sample_col:
+        if st.session_state.get("sample_pdf_bytes") and uploaded_file is None:
+            if st.button("Clear Sample", icon=":material/close:", use_container_width=True):
+                st.session_state["sample_pdf_bytes"] = None
+                st.session_state["sample_pdf_name"] = ""
+                st.rerun()
+        else:
+            if st.button(
+                "Load Sample Paper",
+                icon=":material/description:",
+                use_container_width=True,
+                help="Parse an in-memory multi-column benchmark paper offline (no API key needed).",
+            ):
+                st.session_state["sample_pdf_bytes"] = build_sample_paper_pdf()
+                st.session_state["sample_pdf_name"] = "flashkv_sample.pdf"
+                st.rerun()
 
-    if uploaded_file is None:
+    if uploaded_file is not None:
+        pdf_bytes = uploaded_file.getvalue()
+    elif st.session_state.get("sample_pdf_bytes"):
+        pdf_bytes = bytes(st.session_state["sample_pdf_bytes"])
+    else:
         st.info(
-            "👆 Upload a research paper PDF above to inspect its parsed sections, benchmark tables, "
-            "and launch the 4-stage technical teardown."
+            "Upload a research paper PDF above, or click **Load Sample Paper** to inspect parsed "
+            "sections, benchmark tables, and the 5-tab workspace layout immediately."
         )
         return
 
-    pdf_bytes = uploaded_file.getvalue()
     current_hash = hashlib.sha256(
         pdf_bytes + str(llm_config.strip_references).encode("utf-8")
     ).hexdigest()
@@ -509,7 +588,8 @@ def main() -> None:
     action_col1, action_col2, action_col3 = st.columns([2, 1, 1])
     with action_col1:
         run_all_clicked = st.button(
-            "🚀 Run Full 4-Module Technical Teardown (Live Stream)",
+            "Run Full 4-Module Technical Teardown",
+            icon=":material/play_arrow:",
             type="primary",
             use_container_width=True,
         )
@@ -521,11 +601,11 @@ def main() -> None:
     # 5 Interactive Workspace Tabs
     tab_summary, tab_math, tab_bench, tab_critique, tab_chat = st.tabs(
         [
-            "📋 1. Executive Summary",
-            "🧮 2. Topics & Math",
-            "📊 3. Benchmarks & Ablations",
-            "🛠️ 4. Bottlenecks & Critique",
-            "💬 5. Chat with Paper",
+            "1. Executive Summary",
+            "2. Topics & Math",
+            "3. Benchmarks & Ablations",
+            "4. Bottlenecks & Critique",
+            "5. Chat with Paper",
         ]
     )
 
@@ -553,7 +633,8 @@ def main() -> None:
                     st.subheader(MODULE_TITLES[module])
                 with btn_col:
                     rerun_single = st.button(
-                        "▶️ Run Module",
+                        "Run Module",
+                        icon=":material/play_arrow:",
                         key=f"btn_{module.value}",
                         use_container_width=True,
                     )
@@ -565,7 +646,7 @@ def main() -> None:
                     telemetry = st.session_state["module_telemetry"].get(module.value)
                     if telemetry:
                         st.caption(
-                            f"⚡ **Routing Telemetry:** Strategy=`{telemetry['strategy']}` | "
+                            f"**Routing Telemetry:** Strategy=`{telemetry['strategy']}` | "
                             f"Sections=`{', '.join(telemetry['routed_sections'])}` | "
                             f"Input Context=`~{telemetry['context_tokens']:,} tokens` | "
                             f"Model=`{telemetry['model']}`"
@@ -573,11 +654,11 @@ def main() -> None:
                     st.markdown(st.session_state["analysis_results"][module.value])
                     reasoning_trace = st.session_state["module_reasoning"].get(module.value)
                     if reasoning_trace:
-                        with st.expander("🧠 Model Reasoning Trace", expanded=False):
+                        with st.expander("Model Reasoning Trace", expanded=False):
                             st.markdown(reasoning_trace)
                 else:
                     st.info(
-                        f"Click **▶️ Run Module** on the right or **🚀 Run Full 4-Module Technical "
+                        f"Click **Run Module** on the right or **Run Full 4-Module Technical "
                         f"Teardown** above to generate `{MODULE_TITLES[module]}`."
                     )
 
@@ -593,7 +674,7 @@ def main() -> None:
 
     # Tab 5: Context-Grounded Paper Chat (RAG / Section-Routed Q&A)
     with tab_chat:
-        st.subheader("💬 Context-Grounded Technical Q&A")
+        st.subheader("Context-Grounded Technical Q&A")
         st.caption(
             "Ask specific questions about proofs, hyperparameters, equations, or benchmark "
             "anomalies. Responses are strictly grounded in the parsed paper sections and "
@@ -619,13 +700,13 @@ def main() -> None:
                         chat_history=st.session_state["chat_messages"],
                     )
                     st.caption(
-                        f"📌 *Grounded in sections: {', '.join(cited_sections)} "
+                        f"*Grounded in sections: {', '.join(cited_sections)} "
                         "+ Extracted Benchmark Tables*"
                     )
                     answer_text = st.write_stream(stream_gen)
                     reasoning_trace = analyzer.engine.last_reasoning_content.strip()
                     if reasoning_trace:
-                        with st.expander("🧠 Model Reasoning Trace", expanded=False):
+                        with st.expander("Model Reasoning Trace", expanded=False):
                             st.markdown(reasoning_trace)
                     st.session_state["chat_messages"].append(
                         {"role": "user", "content": user_question}

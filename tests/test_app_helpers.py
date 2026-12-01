@@ -170,3 +170,17 @@ def test_streamlit_sidebar_provider_switching_end_to_end(
     assert at.session_state["sidebar_base_url"] == "https://api.anthropic.com/v1/"
     assert at.session_state["sidebar_model_name"] == "claude-3-7-sonnet-latest"
     assert at.session_state["sidebar_api_key"] == "sk-ant-e2e"
+
+
+def test_build_sample_paper_pdf_parses_sections_and_strips_references() -> None:
+    from parser import AcademicPaperParser
+
+    pdf_bytes = app.build_sample_paper_pdf()
+    assert pdf_bytes.startswith(b"%PDF-")
+
+    parsed = AcademicPaperParser().parse_pdf(pdf_bytes, strip_references=True)
+    assert parsed.page_count == 2
+    assert "Abstract" in parsed.sections
+    assert "Experiments & Benchmarks" in parsed.sections
+    assert parsed.reference_tokens_saved > 0
+
