@@ -1,0 +1,17 @@
+services:
+  paper-scalpel:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - scalpel_data:/data
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - SCALPEL_DATA_DIR=/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  scalpel_data:

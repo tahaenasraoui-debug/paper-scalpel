@@ -1,233 +1,132 @@
-# Paper Scalpel
+# Paper Scalpel 2.0
 
 [![CI](https://github.com/tahaenasraoui-debug/paper-scalpel/actions/workflows/ci.yml/badge.svg)](https://github.com/tahaenasraoui-debug/paper-scalpel/actions/workflows/ci.yml)
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)
-![Streamlit](https://img.shields.io/badge/UI-Streamlit%201.42-FF4B4B.svg)
-![PyMuPDF4LLM](https://img.shields.io/badge/PDF-PyMuPDF4LLM-success.svg)
+![FastAPI + React](https://img.shields.io/badge/Studio-FastAPI%20%2B%20React-0A8662.svg)
+![ManimCE 0.19](https://img.shields.io/badge/Video-ManimCE%20%2B%20Web%20Canvas-30B88B.svg)
 ![Local AI](https://img.shields.io/badge/Local%20AI-Ollama%20%7C%20llama.cpp-orange.svg)
-![Cloud APIs](https://img.shields.io/badge/Cloud-Kimi%20%7C%20OpenAI%20%7C%20Gemini%20%7C%20Claude-purple.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Layout-aware academic PDF parser and technical analysis tool built with Streamlit and PyMuPDF. Extracts two-column text, LaTeX equations, and benchmark tables cleanly, then runs structured analysis using either local LLMs (Ollama / llama.cpp) or OpenAI-compatible cloud APIs — automatically choosing between full-context passes and section-routed map-reduce to fit smaller VRAM/context budgets.
+Local-first academic paper dissection and BYO-API animated explainer studio. Ingest any PDF or arXiv ID (with lossless `.tar.gz` LaTeX source extraction), run a citation-verified 4-module systems teardown + BM25 Q&A + multi-paper comparison, and generate narrated 3Blue1Brown-style **ManimCE** explainer videos (plus zero-install browser canvas previews) using your own local or cloud AI API.
 
-## Features
+## What's New in 2.0
 
-### 1. Layout-Aware Academic PDF & Table Parser (`parser.py`)
-- **Two-Column Reading Order:** Uses `pymupdf4llm` and `fitz` (PyMuPDF) to reconstruct natural reading order across complex multi-column conference templates (NeurIPS, ICML, ICLR, CVPR, ACL, IEEE, arXiv).
-- **Dual-Pass Benchmark Table Extractor:** Combines PyMuPDF's native geometric table finder (`page.find_tables()`) with Markdown pipe-table regex extraction so ablation and SOTA comparison numbers are isolated intact.
-- **Canonical Section Segmentation:** Automatically detects and buckets the paper into `Abstract`, `Introduction`, `Related Work`, `Methodology`, `Experiments & Benchmarks`, `Limitations`, `Conclusion`, and `Appendix`.
-- **Automatic Reference Stripper:** Isolates and strips the `References` / `Bibliography` section prior to LLM ingestion, reducing prompt token footprint and KV-cache VRAM consumption by **20–30%**.
+### 1. Lossless Ingestion & Extraction (`paper_scalpel/ingest.py`, `paper_scalpel/parser.py`)
+- **arXiv ID / URL Fetcher:** Fetches Atom metadata, downloads the PDF for split-pane reading, and extracts `.tar.gz`/`.gz` e-print LaTeX sources (with path-traversal, symlink, and SSRF protections) to recover exact equations and section trees losslessly.
+- **Spatial Table & Figure Extraction:** Matches `page.find_tables()` bounding boxes to the closest `Table \d+` caption block, resolves Pass-2 Markdown table page numbers, falls back cleanly for borderless `booktabs` layouts, and extracts embedded figures + display equations.
 
-### 2. Hybrid Local + Cloud Inference Engine (`llm_engine.py`)
-- **Local AI Mode (100% On-Device):** Native support for **Ollama** (`http://localhost:11434/v1`) and **llama.cpp `llama-server`** (`http://localhost:8080/v1`) with hardware-aware `num_ctx` injection and DeepSeek-R1 `reasoning_content` streaming support.
-- **Cloud API Mode:** Works with **Moonshot / Kimi** (`https://api.moonshot.ai/v1`), **OpenAI**, **Google Gemini**, **Anthropic Claude**, or any custom OpenAI-compatible endpoint.
-- **Live Endpoint Discovery:** One-click model detection queries `/v1/models` on your local server or cloud provider to populate available model IDs automatically.
+### 2. Verified Analysis, BM25 RAG & Multi-Paper Diff (`analyzer.py`, `verifier.py`, `retrieval.py`, `compare.py`)
+- **Deterministic Citation Verifier (`CitationVerifier`):** Audits `[Sec. X]`, `[Eq. Y]`, `[Table Z]`, and `[Fig. N]` tags against parsed artifacts and counts explicit `"Not reported in paper"` disclosures to compute a faithfulness audit score.
+- **Chunk-Level BM25 Retrieval:** Indexes paragraph, equation, and table chunks via `rank-bm25` for grounded paper Q&A with page/section source chips.
+- **Hierarchical Map-Reduce & Multi-Paper Diff:** Optional section condenser for constrained local contexts, plus side-by-side comparison across 2–4 ingested papers.
+- **Per-Task BYO AI Routing (`llm_engine.py`):** Supports Ollama, `llama.cpp`, OpenAI, Anthropic, Google Gemini, Moonshot/Kimi, DeepSeek, OpenRouter, Groq, xAI, and custom OpenAI-compatible endpoints with separate model overrides for Analysis, Manim Coding, Vision QA, and TTS.
 
-### 3. Context Routing (`analyzer.py`)
-- **Full-Context Pass:** Sends the complete cleaned Markdown paper + all extracted benchmark tables in a single pass when running on large-context Cloud APIs (128k–200k context).
-- **Section-Routed Map-Reduce:** Automatically routes only the highest-signal sections to each specialized analysis module when running on local 7B/8B models or constrained context windows (8k–16k), preventing mid-paper truncation and VRAM spikes.
-
-| Analysis Module | Routed Paper Sections (Map-Reduce Mode) | Extracted Tables Attached? |
-| :--- | :--- | :---: |
-| **1. Executive Summary & Core Delta** | `Abstract` + `Introduction` + `Conclusion` | Yes |
-| **2. Topics, Taxonomy & Math Formulation** | `Abstract` + `Methodology` + `Introduction` + `Appendix` | No |
-| **3. Benchmarks & Ablations Teardown** | `Experiments & Benchmarks` + `Abstract` + `Conclusion` | Yes |
-| **4. Bottlenecks & Critique** | `Methodology` + `Experiments & Benchmarks` + `Limitations` + `Conclusion` | Yes |
-| **5. Grounded Paper Chat (Q&A)** | Top keyword-scored sections + `Abstract` | Yes |
-
-### 4. Citation-Grounded Prompts (`prompts.py`)
-- Forces inline bracketed citations for every claim, equation, and metric (`[Sec. 3.2, Eq. 4, Table 2]`).
-- Explicitly flags omitted hyperparameter, hardware, or complexity details as **"Not reported in paper"** rather than guessing.
-- Generates a structured **Reproducibility Audit** and **3 Concrete Engineering Fixes** for identified systems/compute bottlenecks.
+### 3. Dual-Backend Manim Explainer Video Studio (`paper_scalpel/video/`)
+One grounded JSON **`VideoStoryboard` IR** drives both renderers:
+- **Zero-Install Web Canvas Player (`WebManimCanvas`):** Instant interactive 16:9 stage in the browser (KaTeX equations, animated architecture flows, benchmark bars, timeline scrubber, optional Web Speech preview, and client-side WebM export).
+- **Sandboxed ManimCE + FFmpeg Pipeline (`ManimSceneCoder` + `VideoPipeline`):**
+  1. **Storyboard Director:** Drafts 4–7 grounded scenes from paper equations, tables, and sections (BYO LLM or instant heuristic fallback).
+  2. **Audio-First TTS (`narrator.py`):** Generates narration clips via free `edge-tts`, BYO OpenAI `/v1/audio/speech`, or silent pacing before rendering, probing exact clip durations via `ffprobe` and generating `.srt` subtitles.
+  3. **`ScalpelScene` Component Kit (`scene_kit.py`):** Layout-safe ManimCE base class preventing overlapping boxes, clipped 16:9 text, and fragile `MathTex` crashes.
+  4. **AST Security Gate & Stripped Subprocess (`sandbox.py`):** Rejects forbidden imports/builtins/dunder escapes via `ast.walk` and runs Manim in a stripped environment that never inherits API keys or user `$HOME` secrets.
+  5. **Self-Healing Repair Loop & Optional Vision QA (`coder.py`):** Automatically patches Manim/LaTeX traceback errors (up to 3 retries) and optionally inspects 3 keyframes via a vision-capable BYO model before falling back to verified `ScalpelScene` templates.
+  6. **FFmpeg Mastering (`composer.py`):** Muxes video + audio (`tpad` cloning when needed), normalizes H.264/AAC, burns optional subtitles, and exports an editable Manim Python project `.zip`.
 
 ## System Architecture
 
 ```text
-                       ┌────────────────────────────┐
-                       │   Uploaded Academic PDF    │
-                       └─────────────┬──────────────┘
-                                     │
-                                     ▼
-               ┌──────────────────────────────────────────┐
-               │       AcademicPaperParser (parser.py)    │
-               ├──────────────────────────────────────────┤
-               │ • pymupdf4llm 2-column reading order     │
-               │ • Geometric + Markdown table extraction  │
-               │ • Canonical section segmentation         │
-               │ • Reference/Bibliography token stripper  │
-               └──────┬────────────────────────────┬──────┘
-                      │                            │
-         Cleaned Sections Dict            Extracted Tables Digest
-                      │                            │
-                      └──────────────┬─────────────┘
-                                     ▼
-               ┌──────────────────────────────────────────┐
-               │         PaperAnalyzer (analyzer.py)      │
-               ├──────────────────────────────────────────┤
-               │ Strategy Resolver:                       │
-               │  ├─ Full-Context Pass (Cloud / >24k ctx) │
-               │  └─ Section-Routed Map-Reduce (Local AI) │
-               └─────────────────────┬────────────────────┘
-                                     │
-                                     ▼
-               ┌──────────────────────────────────────────┐
-               │        HybridLLMEngine (llm_engine.py)   │
-               ├─────────────────────┬────────────────────┤
-               │      Local AI       │     Cloud APIs     │
-               │ • Ollama (:11434)   │ • Moonshot / Kimi  │
-               │ • llama.cpp (:8080) │ • OpenAI / Gemini  │
-               └─────────────────────┴────────────────────┘
-                                     │
-                                     ▼
-               ┌──────────────────────────────────────────┐
-               │      Streamlit Workspace UI (app.py)     │
-               ├──────────────────────────────────────────┤
-               │ • 5 Live-Streaming Analysis & Chat Tabs  │
-               │ • One-Click .md & .json Report Exports   │
-               └──────────────────────────────────────────┘
+   PDF Upload / arXiv ID ──▶ [ingest.py + parser.py] (LaTeX e-print + PDF layout/tables/figures)
+                                       │
+                                       ▼
+                        [WorkspaceStore (SQLite + PDFs)]
+                          │            │              │
+                          ▼            ▼              ▼
+                  [PaperAnalyzer] [BM25Retriever] [StoryboardDirector]
+                  (4 Modules SSE) (Chunk Q&A)     (Grounded JSON IR)
+                          │                           │
+                          ▼                ┌──────────┴──────────┐
+                  [CitationVerifier]       ▼                     ▼
+                  (Audit Badges)    [WebManimCanvas]    [ManimCE AST Sandbox]
+                                    (Instant Preview     ├─ Audio-First TTS
+                                     + Browser WebM)     ├─ Self-Heal + Vision QA
+                                                         └─ FFmpeg 1080p MP4 + ZIP
+                                       │
+                                       ▼
+                 [FastAPI Server + Studio 2.0 React Workbench (`scalpel serve`)]
 ```
 
-## Project Structure
+## Quickstart
 
-```text
-paper-scalpel/
-├── requirements.txt             # Python dependencies
-├── pyproject.toml               # Ruff linter and pytest configuration
-├── .env.example                 # Optional environment variable template
-├── README.md                    # Project documentation
-├── parser.py                    # Layout-aware PDF, section, equation & table parser
-├── prompts.py                   # Anti-hallucination system prompts & task templates
-├── llm_engine.py                # Unified Local (Ollama/llama.cpp) & Cloud OpenAI SDK router
-├── analyzer.py                  # Full-Context vs. Section-Routed Map-Reduce orchestrator
-├── app.py                       # Streamlit interactive UI with live token streaming & export
-├── tests/                       # Pytest unit test suite
-└── .github/workflows/ci.yml     # Automated lint (ruff) and test (pytest) CI workflow
-```
+### Option A: Local Setup with `uv` (Recommended)
 
-## Installation & Setup
-
-### 1. Clone & Create a Virtual Environment
+> **Python Version Note:** Manim Community (`pycairo` / `manimpango`) wheels target Python `3.10–3.13`. If your system default is Python 3.14, create an isolated Python 3.12 virtualenv with `uv`. System dependencies for local Manim rendering: `ffmpeg`, `pdflatex`, `dvisvgm`, `cairo`, and `pango`.
 
 ```bash
 git clone https://github.com/tahaenasraoui-debug/paper-scalpel.git
 cd paper-scalpel
 
-python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+# 1. Create isolated Python 3.12 environment and install all extras
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -e ".[all,dev]"
+
+# 2. Build the Studio 2.0 React/Vite frontend (outputs into paper_scalpel/static/)
+cd frontend && npm ci && npm run build && cd ..
+
+# 3. Verify toolchain and launch Studio 2.0
+.venv/bin/scalpel doctor
+.venv/bin/scalpel serve
 ```
 
-### 2. Install Dependencies
+Open `http://127.0.0.1:8000` in your browser. Configure your local Ollama/llama.cpp server or Cloud API keys inside the **Settings** modal (API keys stay in browser `localStorage` and are never stored in SQLite).
+
+### Option B: One-Command Docker (Includes TeXLive, Cairo, Pango, FFmpeg & ManimCE)
 
 ```bash
-pip install --upgrade pip
-pip install -r requirements.txt
+docker compose up --build
 ```
 
-### 3. Configure Environment Variables (Optional)
+Studio 2.0 launches on `http://localhost:8000` with persistent storage mounted at `scalpel_data`.
 
-Copy `.env.example` to `.env` in the root directory if you want pre-filled Cloud API keys or custom defaults:
+## CLI Reference (`scalpel`)
 
 ```bash
-cp .env.example .env
+# Inspect Python, Manim, LaTeX, FFmpeg, Edge-TTS, and frontend build status
+scalpel doctor
+
+# Launch Studio 2.0 FastAPI + React workbench
+scalpel serve --host 127.0.0.1 --port 8000
+
+# Run verified 4-module teardown from arXiv ID or PDF
+scalpel analyze 1706.03762 --provider openai --model gpt-4o --out attention.md --json attention.json
+
+# Generate a narrated Manim explainer MP4 from a paper or built-in Attention demo
+scalpel video 1706.03762 --quality medium --tts edge --out attention_explainer.mp4
+scalpel video --demo-attention --quality low --tts silent --out demo.mp4
+
+# Compare 2-4 papers side-by-side
+scalpel compare 1706.03762 2205.14135 --provider ollama --out diff.md
 ```
 
-```ini
-# Optional Cloud API Keys
-MOONSHOT_API_KEY="sk-your-moonshot-api-key"
-OPENAI_API_KEY="sk-your-openai-api-key"
-GEMINI_API_KEY="your-gemini-api-key"
-ANTHROPIC_API_KEY="sk-ant-your-anthropic-api-key"
+### Legacy Streamlit UI
 
-# Optional Custom Defaults
-LLM_BASE_URL="http://localhost:11434/v1"
-LLM_MODEL_NAME="qwen2.5:7b-instruct"
-```
-
-## Running the Application
-
-Start the Streamlit server:
+The original Streamlit app remains functional via backwards-compatible root shims:
 
 ```bash
 streamlit run app.py
 ```
 
-The web UI will open automatically at `http://localhost:8501`.
+## Contributing & Verification
 
-## Backend Configuration Guides
+Run all automated checks before opening a pull request:
 
-### Option A: Local AI with Ollama
-1. Start the Ollama daemon and pull an instruction or reasoning model:
-   ```bash
-   ollama serve
-   ollama pull qwen2.5:7b-instruct
-   # Other strong candidates:
-   # ollama pull llama3.1:8b
-   # ollama pull deepseek-r1:8b
-   ```
-2. In the app sidebar:
-   - Select **Local AI (Ollama / llama.cpp)** -> **Local AI — Ollama (`http://localhost:11434/v1`)**.
-   - Click **Detect Models** and select your pulled model.
-   - Keep **Execution Mode** set to `Auto (Smart Context Routing)` and **Strip References to Save VRAM** enabled.
+```bash
+.venv/bin/ruff check .
+.venv/bin/pytest
+cd frontend && npx tsc --noEmit && npm run build
+```
 
-### Option B: Local AI with `llama.cpp` (`llama-server`)
-1. Launch `llama-server` with an OpenAI-compatible endpoint and an 8k or 16k context window:
-   ```bash
-   ./llama-server \
-     -m ./models/qwen2.5-7b-instruct-q4_k_m.gguf \
-     --host 127.0.0.1 \
-     --port 8080 \
-     -c 16384 \
-     --ngl 99
-   ```
-2. In the app sidebar:
-   - Select **Local AI (Ollama / llama.cpp)** -> **Local AI — llama.cpp Server (`http://localhost:8080/v1`)**.
-   - Match the sidebar **Context Window (`num_ctx`)** slider to the `-c` flag passed to `llama-server`.
-
-### Option C: Cloud APIs (Kimi / Moonshot, OpenAI, Gemini, Claude)
-1. In the app sidebar, switch **Inference Backend** to **Cloud API**.
-2. Choose your preset:
-   - **Moonshot / Kimi:** `https://api.moonshot.ai/v1` (e.g., `kimi-k2-0711-preview` or `moonshot-v1-128k`)
-   - **OpenAI:** `https://api.openai.com/v1` (e.g., `gpt-4o`, `o3-mini`)
-   - **Google Gemini:** `https://generativelanguage.googleapis.com/v1beta/openai/` (e.g., `gemini-2.5-pro`)
-   - **Anthropic Claude:** `https://api.anthropic.com/v1/` (e.g., `claude-3-7-sonnet-latest`)
-3. Enter your API key (if not already loaded via `.env`).
-4. Set **Execution Mode** to `Auto` or `Full-Context Pass`.
-
-## Hardware & VRAM Tuning Guide (Local Models)
-
-| GPU VRAM | Recommended Local Quantization | Recommended `num_ctx` | Execution Mode | Strip References? |
-| :--- | :--- | :---: | :--- | :---: |
-| **3 GB – 4 GB** | `Qwen2.5-3B-Instruct (Q4_K_M)` | `8192` | `Section-Routed Map-Reduce` | Required |
-| **6 GB – 8 GB** | `Qwen2.5-7B-Instruct (Q4_K_M)` / `Llama-3.1-8B (Q4_K_M)` | `16384` | `Section-Routed Map-Reduce` | Recommended |
-| **12 GB – 16 GB** | `Qwen2.5-14B-Instruct (Q4_K_M)` / `DeepSeek-R1-14B` | `16384 – 32768` | `Auto` | Recommended |
-| **24 GB+** | `Qwen2.5-32B-Instruct (Q4_K_M)` | `32768 – 65536` | `Full-Context Pass` | Optional |
-
-## Exporting Reports
-
-Once one or more analysis modules finish streaming:
-- Click **Export Report (`.md`)** to download a single formatted Markdown file containing paper metadata, all 4 analysis modules, and an appendix of extracted benchmark tables.
-- Click **Export Data (`.json`)** to download a structured JSON document containing token statistics, detected section names, raw table schemas, and module outputs for downstream pipelines or vector indexing.
-
-## Contributing
-
-Contributions, bug reports, and feature suggestions are welcome. For larger changes or new features, please open an issue first to discuss the approach before writing code.
-
-1. Fork the repository and create a branch from `main` (e.g., `git checkout -b fix/short-description` or `feat/short-description`).
-2. Keep pull requests focused on a single change and follow the existing code style.
-3. Run the local checks before opening a PR:
-
-   ```bash
-   python -m py_compile app.py analyzer.py llm_engine.py parser.py prompts.py
-   ruff check .
-   pytest
-   ```
-
-4. Open a Pull Request describing what changed and why (link any related issue).
-
-Never commit API keys, `.env` files, or copyrighted PDFs.
-
-When reporting bugs, please include steps to reproduce, expected vs. actual behavior, and your environment details (OS, Python version, and LLM backend).
+Never commit `.env` files, API keys, or copyrighted PDFs.
 
 ## License
 
-Released under the **MIT License**. Free for academic, personal, and commercial use.
+Released under the **MIT License**.
