@@ -346,9 +346,21 @@ class HybridLLMEngine:
                 f"Details: {exc}"
             ) from exc
         except APIStatusError as exc:
-            raise RuntimeError(
-                f"LLM API returned HTTP {exc.status_code}: {exc.message}"
-            ) from exc
+            detail = f"LLM API returned HTTP {exc.status_code}: {exc.message}"
+            if exc.status_code == 404 and self.config.is_local:
+                try:
+                    ok, models, _ = self.check_endpoint_and_list_models(
+                        self.config.base_url, self.config.api_key
+                    )
+                    if ok and models:
+                        listed = ", ".join(models[:12])
+                        detail += (
+                            f" | Available models on this server: {listed} "
+                            f"— select one in Settings (Detect Models)."
+                        )
+                except Exception:
+                    pass
+            raise RuntimeError(detail) from exc
         except Exception as exc:
             raise RuntimeError(f"LLM inference error: {exc}") from exc
 

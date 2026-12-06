@@ -27,6 +27,25 @@ import type {
 
 const SETTINGS_KEY = "scalpel_v2_settings";
 
+export function isLocalEndpoint(baseUrl: string): boolean {
+  const lower = baseUrl.toLowerCase();
+  return lower.includes("localhost") || lower.includes("127.0.0.1") || lower.includes("0.0.0.0");
+}
+
+export function pickBestInstalledModel(current: string, installed: string[]): string {
+  if (installed.length === 0) return current;
+  if (installed.includes(current)) return current;
+  const family = current.split(":")[0].toLowerCase();
+  const familyMatch = installed.find(
+    (m) => m.toLowerCase().startsWith(family) && !m.toLowerCase().includes("moondream")
+  );
+  if (familyMatch) return familyMatch;
+  const nonVision = installed.find(
+    (m) => !/(moondream|llava|vision)/i.test(m)
+  );
+  return nonVision || installed[0];
+}
+
 const DEFAULT_SETTINGS: TaskSettings = {
   analysis: {
     provider_mode: "Local AI — Ollama (http://localhost:11434/v1)",
@@ -125,6 +144,25 @@ export function App() {
       })
       .catch(() => undefined);
     refreshLibrary().catch(() => undefined);
+
+    if (isLocalEndpoint(settings.analysis.base_url)) {
+      api
+        .detectModels(settings.analysis.base_url, settings.analysis.api_key)
+        .then((res) => {
+          if (res.ok && res.models.length > 0 && !res.models.includes(settings.analysis.model_name)) {
+            const best = pickBestInstalledModel(settings.analysis.model_name, res.models);
+            setSettings((prev) => {
+              const updated: TaskSettings = {
+                ...prev,
+                analysis: { ...prev.analysis, model_name: best },
+              };
+              localStorage.setItem(SETTINGS_KEY, JSON.stringify(updated));
+              return updated;
+            });
+          }
+        })
+        .catch(() => undefined);
+    }
   }, [refreshLibrary]);
 
   const refreshActivePaper = useCallback(async () => {

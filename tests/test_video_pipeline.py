@@ -170,3 +170,39 @@ def test_silent_wav_srt_and_bundle_creation(tmp_path: Path) -> None:
         out_zip=tmp_path / "bundle.zip",
     )
     assert bundle.exists()
+
+
+def test_coder_falls_back_cleanly_when_llm_raises_404(tmp_path: Path) -> None:
+    scene = StoryboardScene(
+        scene_id="scene_1",
+        beat_type="hook",
+        title="Missing Model Fallback",
+        narration="Fallback test.",
+        duration_sec=5.0,
+    )
+    bad_engine = MagicMock()
+    bad_engine.complete_text.side_effect = RuntimeError(
+        "LLM API returned HTTP 404: model 'qwen2.5:7b-instruct' not found"
+    )
+    fake_mp4 = tmp_path / "ok.mp4"
+    fake_mp4.write_bytes(b"mp4")
+    events = []
+
+    with patch(
+        "paper_scalpel.video.coder.render_scene_sandboxed",
+        return_value=SandboxRenderResult(ok=True, mp4_path=fake_mp4, stdout="", stderr=""),
+    ):
+        res, final_code, report = ManimSceneCoder.render_scene_with_healing(
+            scene=scene,
+            style_preset="3b1b_dark",
+            audio_duration_sec=5.0,
+            work_dir=tmp_path,
+            render_cfg=RenderConfig(tts_mode="silent", max_retries=2, use_llm_coder=True),
+            coder_engine=bad_engine,
+            emit=events.append,
+        )
+
+    assert res.ok is True
+    assert report.used_fallback_template is True
+    assert "ScalpelScene" in final_code
+    assert any(ev.status == "warning" and "404" in ev.message for ev in events)

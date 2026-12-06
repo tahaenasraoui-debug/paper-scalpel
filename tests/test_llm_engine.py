@@ -192,3 +192,29 @@ def test_check_endpoint_and_list_models() -> None:
         assert ok is False
         assert models == []
         assert "Endpoint check failed" in msg
+
+
+def test_local_404_error_suggests_available_models() -> None:
+    import httpx
+    from openai import APIStatusError
+
+    cfg = LLMConfig(
+        provider_mode=ProviderMode.LOCAL_OLLAMA,
+        base_url="http://localhost:11434/v1",
+        model_name="qwen2.5:7b-instruct",
+    )
+    req = httpx.Request("POST", "http://localhost:11434/v1/chat/completions")
+    resp = httpx.Response(404, request=req)
+    err_404 = APIStatusError("model not found", response=resp, body=None)
+
+    with patch("llm_engine.OpenAI") as mock_openai:
+        mock_client = MagicMock()
+        mock_client.chat.completions.create.side_effect = err_404
+        mock_client.models.list.return_value = SimpleNamespace(
+            data=[SimpleNamespace(id="qwen2.5:7b"), SimpleNamespace(id="llama3.2:1b")]
+        )
+        mock_openai.return_value = mock_client
+
+        engine = HybridLLMEngine(cfg)
+        with pytest.raises(RuntimeError, match="Available models on this server: llama3.2:1b, qwen2.5:7b"):
+            list(engine.stream_completion("sys", "usr"))

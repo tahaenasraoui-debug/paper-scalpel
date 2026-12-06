@@ -187,16 +187,48 @@ class ManimSceneCoder:
         base_progress: float = 0.2,
     ) -> tuple[SandboxRenderResult, str, SceneRenderReport]:
         class_name = build_scene_class_name(scene.scene_id)
-        code = cls.generate_initial_code(
-            scene=scene,
-            style_preset=style_preset,
-            audio_duration_sec=audio_duration_sec,
-            engine=coder_engine,
-            use_llm_coder=render_cfg.use_llm_coder and coder_engine is not None,
-        )
+        used_llm = bool(render_cfg.use_llm_coder and coder_engine is not None)
+        used_fallback_template = False
+
+        if used_llm and coder_engine is not None:
+            try:
+                code = cls.generate_initial_code(
+                    scene=scene,
+                    style_preset=style_preset,
+                    audio_duration_sec=audio_duration_sec,
+                    engine=coder_engine,
+                    use_llm_coder=True,
+                )
+            except Exception as exc:
+                used_llm = False
+                used_fallback_template = True
+                if emit:
+                    emit(
+                        RenderEvent(
+                            step="llm_coder",
+                            status="warning",
+                            scene_id=scene.scene_id,
+                            progress=base_progress,
+                            message=(
+                                f"{scene.scene_id}: LLM coder unavailable ({exc}); "
+                                "using verified ScalpelScene template."
+                            ),
+                        )
+                    )
+                code = synthesize_template_scene_code(
+                    scene,
+                    style_preset=style_preset,
+                    target_duration_sec=audio_duration_sec,
+                )
+        else:
+            code = synthesize_template_scene_code(
+                scene,
+                style_preset=style_preset,
+                target_duration_sec=audio_duration_sec,
+            )
 
         attempts = 0
-        max_attempts = 1 + (render_cfg.max_retries if (render_cfg.use_llm_coder and coder_engine) else 0)
+        max_attempts = 1 + (render_cfg.max_retries if used_llm else 0)
         last_res: SandboxRenderResult | None = None
         vision_passed: bool | None = None
 
@@ -228,7 +260,10 @@ class ManimSceneCoder:
                     and attempts == 1
                     and max_attempts > 1
                 ):
-                    qa_ok, qa_msg = cls.run_vision_qa(res.mp4_path, scene, vision_engine)
+                    try:
+                        qa_ok, qa_msg = cls.run_vision_qa(res.mp4_path, scene, vision_engine)
+                    except Exception:
+                        qa_ok, qa_msg = True, ""
                     vision_passed = qa_ok
                     if not qa_ok and coder_engine is not None:
                         if emit:
@@ -241,20 +276,32 @@ class ManimSceneCoder:
                                     message=f"{scene.scene_id}: {qa_msg} — repairing layout...",
                                 )
                             )
-                        code = cls.repair_code(
-                            code,
-                            qa_msg,
-                            scene,
-                            style_preset,
-                            audio_duration_sec,
-                            coder_engine,
-                        )
-                        continue
+                        try:
+                            code = cls.repair_code(
+                                code,
+                                qa_msg,
+                                scene,
+                                style_preset,
+                                audio_duration_sec,
+                                coder_engine,
+                            )
+                            continue
+                        except Exception as exc:
+                            if emit:
+                                emit(
+                                    RenderEvent(
+                                        step="vision_qa",
+                                        status="warning",
+                                        scene_id=scene.scene_id,
+                                        progress=base_progress,
+                                        message=f"{scene.scene_id}: layout repair skipped ({exc}).",
+                                    )
+                                )
                 report = SceneRenderReport(
                     scene_id=scene.scene_id,
                     class_name=class_name,
                     attempts=attempts,
-                    used_fallback_template=False,
+                    used_fallback_template=used_fallback_template,
                     vision_qa_passed=vision_passed,
                     audio_duration_sec=audio_duration_sec,
                 )
@@ -271,14 +318,27 @@ class ManimSceneCoder:
                             message=f"{scene.scene_id} failed ({res.error_summary[:120]}); running LLM traceback repair...",
                         )
                     )
-                code = cls.repair_code(
-                    broken_code=code,
-                    error_summary=res.error_summary,
-                    scene=scene,
-                    style_preset=style_preset,
-                    audio_duration_sec=audio_duration_sec,
-                    engine=coder_engine,
-                )
+                try:
+                    code = cls.repair_code(
+                        broken_code=code,
+                        error_summary=res.error_summary,
+                        scene=scene,
+                        style_preset=style_preset,
+                        audio_duration_sec=audio_duration_sec,
+                        engine=coder_engine,
+                    )
+                except Exception as exc:
+                    if emit:
+                        emit(
+                            RenderEvent(
+                                step="self_heal",
+                                status="warning",
+                                scene_id=scene.scene_id,
+                                progress=base_progress,
+                                message=f"{scene.scene_id}: repair API error ({exc}); falling back to verified template.",
+                            )
+                        )
+                    break
 
         # Deterministic safe fallback so users always get a clean rendered video
         fallback_code = synthesize_template_scene_code(

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { CheckCircle2, Loader2, Search, X, AlertCircle } from "lucide-react";
 import { api } from "../api";
+import { pickBestInstalledModel } from "../App";
 import type { LLMConfigPayload, ProviderPreset, TaskSettings } from "../types";
 
 interface SettingsModalProps {
@@ -63,13 +64,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setDetectStatus({ message: "", models: [], loading: false });
   };
 
-  const runDetect = async (cfg: LLMConfigPayload) => {
+  const runDetect = async (slot: "analysis" | "videoCoder" | "visionQa", cfg: LLMConfigPayload) => {
     setDetectStatus({ message: "Querying /v1/models...", models: [], loading: true });
     try {
       const res = await api.detectModels(cfg.base_url, cfg.api_key);
+      let msg = res.message;
+      if (res.ok && res.models.length > 0 && !res.models.includes(cfg.model_name)) {
+        const best = pickBestInstalledModel(cfg.model_name, res.models);
+        updateSlot(slot, { model_name: best });
+        msg = `${res.message} — auto-selected '${best}'`;
+      }
       setDetectStatus({
         ok: res.ok,
-        message: res.message,
+        message: msg,
         models: res.models,
         loading: false,
       });
@@ -139,7 +146,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <label className="text-[11px] font-medium text-muted">Model ID</label>
               <button
                 type="button"
-                onClick={() => runDetect(cfg)}
+                onClick={() => runDetect(slot, cfg)}
                 disabled={detectStatus.loading}
                 className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline cursor-pointer"
               >
@@ -163,6 +170,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <option key={m} value={m} />
               ))}
             </datalist>
+            {detectStatus.models.length > 0 && (
+              <div className="flex flex-wrap gap-1 mt-1.5">
+                {detectStatus.models.slice(0, 8).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => updateSlot(slot, { model_name: m })}
+                    className={`px-1.5 py-0.5 rounded border font-mono text-[10px] cursor-pointer ${
+                      cfg.model_name === m
+                        ? "border-accent bg-primary/20 text-accent"
+                        : "border-border bg-canvas text-muted hover:text-ink"
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -273,7 +298,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               key={id}
               type="button"
-              onClick={() => setActiveSection(id)}
+              onClick={() => {
+                setActiveSection(id);
+                setDetectStatus({ message: "", models: [], loading: false });
+              }}
               className={`pb-2.5 border-b-2 font-medium transition-colors cursor-pointer ${
                 activeSection === id
                   ? "border-accent text-accent"
