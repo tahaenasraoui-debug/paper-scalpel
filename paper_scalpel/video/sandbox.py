@@ -1,0 +1,263 @@
+"""
+paper_scalpel/video/sandbox.py
+AST static security gate and stripped-environment subprocess executor for ManimCE.
+Prevents arbitrary code execution escapes and prevents parent API key leakage.
+"""
+
+from __future__ import annotations
+
+import ast
+import os
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from paper_scalpel.video.scene_kit import SCALPEL_KIT_SOURCE
+from paper_scalpel.video.schema import VideoQuality
+
+ALLOWED_IMPORTS: frozenset[str] = frozenset({"manim", "math", "numpy", "scalpel_kit", "__future__"})
+
+FORBIDDEN_CALLS: frozenset[str] = frozenset(
+    {
+        "eval",
+        "exec",
+        "compile",
+        "__import__",
+        "open",
+        "input",
+        "breakpoint",
+        "globals",
+        "locals",
+        "vars",
+        "getattr",
+        "setattr",
+        "delattr",
+        "hasattr",
+        "__build_class__",
+    }
+)
+
+FORBIDDEN_NAMES: frozenset[str] = frozenset(
+    {
+        "__builtins__",
+        "__import__",
+        "__loader__",
+        "__spec__",
+        "__subclasses__",
+        "__globals__",
+        "__class__",
+        "__bases__",
+        "__mro__",
+        "__dict__",
+    }
+)
+
+_QUALITY_FLAG: dict[VideoQuality, str] = {
+    "low": "-ql",
+    "medium": "-qm",
+    "high": "-qh",
+}
+
+
+@dataclass
+class SandboxRenderResult:
+    ok: bool
+    mp4_path: Path | None
+    stdout: str
+    stderr: str
+    error_summary: str = ""
+    violations: list[str] | None = None
+
+
+def validate_manim_ast(code: str) -> list[str]:
+    """
+    Validates generated Manim Python source via AST inspection.
+    Returns a list of security/syntax violations (empty list means safe).
+    """
+    if not code or not code.strip():
+        return ["Generated scene code is empty."]
+
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as exc:
+        return [f"SyntaxError at line {exc.lineno}: {exc.msg}"]
+
+    violations: list[str] = []
+    has_scene_class = False
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root_pkg = alias.name.split(".")[0]
+                if root_pkg not in ALLOWED_IMPORTS:
+                    violations.append(
+                        f"Forbidden import '{alias.name}' (allowed: manim, math, numpy, scalpel_kit)."
+                    )
+        elif isinstance(node, ast.ImportFrom):
+            if node.level and node.level > 0:
+                violations.append("Relative imports are forbidden in generated Manim scenes.")
+            mod_name = node.module or ""
+            root_pkg = mod_name.split(".")[0]
+            if root_pkg not in ALLOWED_IMPORTS:
+                violations.append(
+                    f"Forbidden import from '{mod_name}' (allowed: manim, math, numpy, scalpel_kit)."
+                )
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in FORBIDDEN_CALLS:
+                violations.append(f"Forbidden builtin call '{node.func.id}()'.")
+            elif isinstance(node.func, ast.Attribute) and node.func.attr in FORBIDDEN_CALLS:
+                violations.append(f"Forbidden method call '.{node.func.attr}()'.")
+        elif isinstance(node, ast.Attribute):
+            if node.attr.startswith("__") and node.attr.endswith("__"):
+                violations.append(f"Forbidden dunder attribute access '.{node.attr}'.")
+        elif isinstance(node, ast.Name):
+            if node.id in FORBIDDEN_NAMES or (
+                node.id.startswith("__") and node.id.endswith("__")
+            ):
+                violations.append(f"Forbidden dunder identifier '{node.id}'.")
+        elif isinstance(node, ast.ClassDef):
+            for base in node.bases:
+                if isinstance(base, ast.Name) and base.id in ("Scene", "ScalpelScene", "MovingCameraScene", "ThreeDScene"):
+                    has_scene_class = True
+
+    if not has_scene_class:
+        violations.append("Scene file must define a class inheriting from ScalpelScene or Scene.")
+
+    return violations
+
+
+def build_sandbox_env(work_dir: Path) -> dict[str, str]:
+    """
+    Constructs a strictly stripped environment dictionary for the Manim subprocess.
+    Guaranteed never to leak LLM/cloud API keys or user home directory secrets.
+    """
+    mpl_dir = work_dir / ".mplconfig"
+    mpl_dir.mkdir(parents=True, exist_ok=True)
+    return {
+        "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+        "HOME": str(work_dir),
+        "TMPDIR": str(work_dir),
+        "PYTHONPATH": str(work_dir),
+        "MPLCONFIGDIR": str(mpl_dir),
+        "MANIM_DISABLE_CACHING": "1",
+        "LC_ALL": "C.UTF-8",
+        "LANG": "C.UTF-8",
+    }
+
+
+def _apply_posix_rlimits(cpu_seconds: int) -> None:
+    try:
+        import resource
+
+        resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds + 5))
+    except Exception:
+        pass
+
+
+def render_scene_sandboxed(
+    code: str,
+    class_name: str,
+    work_dir: Path,
+    quality: VideoQuality = "low",
+    timeout_sec: int = 120,
+) -> SandboxRenderResult:
+    """
+    Validates AST security rules, writes `scalpel_kit.py` and `scene.py` inside `work_dir`,
+    and executes ManimCE inside a stripped-environment subprocess.
+    """
+    violations = validate_manim_ast(code)
+    if violations:
+        return SandboxRenderResult(
+            ok=False,
+            mp4_path=None,
+            stdout="",
+            stderr="",
+            error_summary="; ".join(violations),
+            violations=violations,
+        )
+
+    work_dir.mkdir(parents=True, exist_ok=True)
+    kit_file = work_dir / "scalpel_kit.py"
+    if not kit_file.exists():
+        kit_file.write_text(SCALPEL_KIT_SOURCE, encoding="utf-8")
+
+    scene_file = work_dir / f"{class_name}.py"
+    scene_file.write_text(code, encoding="utf-8")
+    media_dir = work_dir / "media"
+    media_dir.mkdir(parents=True, exist_ok=True)
+
+    q_flag = _QUALITY_FLAG.get(quality, "-ql")
+    cmd = [
+        sys.executable,
+        "-m",
+        "manim",
+        "render",
+        q_flag,
+        "--media_dir",
+        str(media_dir),
+        "--disable_caching",
+        "--progress_bar",
+        "none",
+        str(scene_file),
+        class_name,
+    ]
+
+    safe_env = build_sandbox_env(work_dir)
+
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(work_dir),
+            env=safe_env,
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+            preexec_fn=(lambda: _apply_posix_rlimits(timeout_sec)) if os.name == "posix" else None,
+        )
+    except subprocess.TimeoutExpired as exc:
+        return SandboxRenderResult(
+            ok=False,
+            mp4_path=None,
+            stdout=str(exc.stdout or ""),
+            stderr=str(exc.stderr or ""),
+            error_summary=f"Manim render timed out after {timeout_sec}s.",
+        )
+
+    if proc.returncode != 0:
+        err_tail = "\n".join((proc.stderr or proc.stdout or "").splitlines()[-22:])
+        return SandboxRenderResult(
+            ok=False,
+            mp4_path=None,
+            stdout=proc.stdout or "",
+            stderr=proc.stderr or "",
+            error_summary=err_tail or f"Manim exited with code {proc.returncode}.",
+        )
+
+    mp4_candidates = sorted(
+        media_dir.rglob(f"{class_name}.mp4"),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    if not mp4_candidates:
+        mp4_candidates = [
+            p
+            for p in sorted(media_dir.rglob("*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True)
+            if "partial_movie_files" not in p.parts
+        ]
+
+    if not mp4_candidates:
+        return SandboxRenderResult(
+            ok=False,
+            mp4_path=None,
+            stdout=proc.stdout or "",
+            stderr=proc.stderr or "",
+            error_summary="Manim succeeded but produced no MP4 file.",
+        )
+
+    return SandboxRenderResult(
+        ok=True,
+        mp4_path=mp4_candidates[0],
+        stdout=proc.stdout or "",
+        stderr=proc.stderr or "",
+    )
