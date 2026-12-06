@@ -37,7 +37,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
   const [storyboard, setStoryboard] = useState<VideoStoryboard | null>(paper.storyboard);
   const [activeSceneIdx, setActiveSceneIdx] = useState(0);
   const [stylePreset, setStylePreset] = useState<StylePreset>(
-    paper.storyboard?.style_preset ?? "3b1b_dark"
+    paper.storyboard?.style_preset ?? "arxiv_obsidian"
   );
   const [targetDuration, setTargetDuration] = useState(120);
   const [draftLoading, setDraftLoading] = useState(false);
@@ -187,6 +187,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
             }}
             className="px-2 py-1 rounded border border-border bg-surface text-xs text-ink"
           >
+            <option value="arxiv_obsidian">arXiv Obsidian</option>
             <option value="3b1b_dark">3Blue1Brown Dark</option>
             <option value="chalkboard">Chalkboard</option>
             <option value="paper_light">Paper Light</option>

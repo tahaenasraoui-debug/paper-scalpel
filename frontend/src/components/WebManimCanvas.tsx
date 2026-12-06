@@ -29,6 +29,15 @@ const CANVAS_THEMES: Record<
     barMuted: string;
   }
 > = {
+  "arxiv_obsidian": {
+    bg: "#050506",
+    surface: "#111114",
+    border: "#26262C",
+    text: "#F2F2F5",
+    muted: "#8E8E98",
+    accent: "#EF4444",
+    barMuted: "#3F3F46",
+  },
   "3b1b_dark": {
     bg: "#0E1512",
     surface: "#19211D",

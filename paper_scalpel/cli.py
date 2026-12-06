@@ -321,7 +321,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_vid.add_argument("--quality", default="low", choices=["low", "medium", "high"])
     p_vid.add_argument("--tts", default="edge", choices=["edge", "openai", "silent"])
     p_vid.add_argument("--voice", default="en-US-AndrewNeural")
-    p_vid.add_argument("--style", default="3b1b_dark", choices=["3b1b_dark", "chalkboard", "paper_light"])
+    p_vid.add_argument(
+        "--style",
+        default="arxiv_obsidian",
+        choices=["arxiv_obsidian", "3b1b_dark", "chalkboard", "paper_light"],
+    )
     p_vid.add_argument("--duration", type=int, default=120)
     p_vid.add_argument("--burn-subtitles", action="store_true")
     p_vid.add_argument("--no-llm", action="store_true", help="Use deterministic storyboard + template scenes")

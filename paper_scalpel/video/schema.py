@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-StylePreset = Literal["3b1b_dark", "chalkboard", "paper_light"]
+StylePreset = Literal["arxiv_obsidian", "3b1b_dark", "chalkboard", "paper_light"]
 BeatType = Literal["hook", "architecture", "equation", "benchmark", "ablation", "verdict"]
 VideoQuality = Literal["low", "medium", "high"]
 TTSMode = Literal["edge", "openai", "silent"]

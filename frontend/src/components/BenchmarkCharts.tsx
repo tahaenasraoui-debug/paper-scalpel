@@ -15,7 +15,7 @@ interface BenchmarkChartsProps {
   charts: BenchmarkChart[];
 }
 
-const CHART_PALETTE = ["#30b88b", "#38bdf8", "#f59e0b", "#a78bfa", "#fb7185"];
+const CHART_PALETTE = ["#ef4444", "#e5e7eb", "#f59e0b", "#71717a", "#b31b1b"];
 
 export const BenchmarkCharts: React.FC<BenchmarkChartsProps> = ({ charts }) => {
   const [selectedIdx, setSelectedIdx] = useState(0);

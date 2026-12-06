@@ -1,4 +1,4 @@
-export type StylePreset = "3b1b_dark" | "chalkboard" | "paper_light";
+export type StylePreset = "arxiv_obsidian" | "3b1b_dark" | "chalkboard" | "paper_light";
 export type BeatType =
   | "hook"
   | "architecture"

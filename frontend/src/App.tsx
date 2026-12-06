@@ -1,21 +1,14 @@
-import React, { useCallback, useEffect, useState } from "react";
-import {
-  FileText,
-  GitCompare,
-  MessageSquare,
-  Microscope,
-  Video,
-  FilePlus2,
-  Settings,
-} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { CompareView } from "./components/CompareView";
 import { IngestModal } from "./components/IngestModal";
+import { ObsidianMeshLanding } from "./components/ObsidianMeshLanding";
 import { PaperChat } from "./components/PaperChat";
+import { ScrollytellingView } from "./components/ScrollytellingView";
 import { SettingsModal } from "./components/SettingsModal";
 import { SourceInspector } from "./components/SourceInspector";
 import { TeardownWorkspace } from "./components/TeardownWorkspace";
-import { TopBar } from "./components/TopBar";
+import { TopBar, type WorkspaceViewMode } from "./components/TopBar";
 import { VideoStudio } from "./components/VideoStudio";
 import type {
   HighlightTarget,
@@ -40,9 +33,7 @@ export function pickBestInstalledModel(current: string, installed: string[]): st
     (m) => m.toLowerCase().startsWith(family) && !m.toLowerCase().includes("moondream")
   );
   if (familyMatch) return familyMatch;
-  const nonVision = installed.find(
-    (m) => !/(moondream|llava|vision)/i.test(m)
-  );
+  const nonVision = installed.find((m) => !/(moondream|llava|vision)/i.test(m));
   return nonVision || installed[0];
 }
 
@@ -89,8 +80,6 @@ const DEFAULT_SETTINGS: TaskSettings = {
   ttsModel: "tts-1",
 };
 
-type RightTab = "teardown" | "chat" | "compare" | "video";
-
 export function App() {
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     return (localStorage.getItem("scalpel_theme") as "dark" | "light") || "dark";
@@ -108,7 +97,8 @@ export function App() {
   const [providers, setProviders] = useState<ProviderPreset[]>([]);
   const [papers, setPapers] = useState<PaperSummary[]>([]);
   const [activePaper, setActivePaper] = useState<PaperDetail | null>(null);
-  const [rightTab, setRightTab] = useState<RightTab>("teardown");
+  const [showLanding, setShowLanding] = useState(true);
+  const [viewMode, setViewMode] = useState<WorkspaceViewMode>("story");
   const [highlightTarget, setHighlightTarget] = useState<HighlightTarget | null>(null);
   const [ingestOpen, setIngestOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -119,15 +109,23 @@ export function App() {
     localStorage.setItem("scalpel_theme", theme);
   }, [theme]);
 
-  const refreshLibrary = useCallback(async (selectId?: string) => {
+  const refreshLibrary = useCallback(async (selectId?: string, enterWorkspace = false) => {
     const list = await api.listPapers();
     setPapers(list);
-    const targetId = selectId || list[0]?.paper_id;
-    if (targetId) {
-      const detail = await api.getPaper(targetId);
+    if (selectId) {
+      const detail = await api.getPaper(selectId);
       setActivePaper(detail);
-    } else {
+      if (enterWorkspace) {
+        setShowLanding(false);
+        setViewMode("story");
+      }
+    } else if (list.length > 0 && !enterWorkspace) {
+      // Populate library silently while keeping hero landing clean
+      const detail = await api.getPaper(list[0].paper_id);
+      setActivePaper(detail);
+    } else if (list.length === 0) {
       setActivePaper(null);
+      setShowLanding(true);
     }
   }, []);
 
@@ -178,148 +176,143 @@ export function App() {
 
   const handleUploadPdf = async (file: File, stripRefs: boolean) => {
     const detail = await api.uploadPdf(file, stripRefs);
-    await refreshLibrary(detail.paper_id);
+    await refreshLibrary(detail.paper_id, true);
   };
 
   const handleIngestArxiv = async (arxivIdOrUrl: string, stripRefs: boolean) => {
     const detail = await api.ingestArxiv(arxivIdOrUrl, stripRefs);
-    await refreshLibrary(detail.paper_id);
+    await refreshLibrary(detail.paper_id, true);
   };
 
   const handleDeletePaper = async (paperId: string) => {
     await api.deletePaper(paperId);
-    await refreshLibrary();
+    const list = await api.listPapers();
+    setPapers(list);
+    if (list.length === 0) {
+      setActivePaper(null);
+      setShowLanding(true);
+    } else {
+      const detail = await api.getPaper(list[0].paper_id);
+      setActivePaper(detail);
+    }
   };
 
   const handleSelectPaper = async (paperId: string) => {
     const detail = await api.getPaper(paperId);
     setActivePaper(detail);
     setHighlightTarget(null);
+    setShowLanding(false);
+    setViewMode("story");
   };
 
-  const rightTabs: Array<{ id: RightTab; label: string; icon: React.ReactNode }> = [
-    { id: "teardown", label: "Technical Teardown", icon: <Microscope className="w-3.5 h-3.5" /> },
-    { id: "chat", label: "Paper Q&A", icon: <MessageSquare className="w-3.5 h-3.5" /> },
-    { id: "compare", label: "Compare", icon: <GitCompare className="w-3.5 h-3.5" /> },
-    { id: "video", label: "Manim Video Studio", icon: <Video className="w-3.5 h-3.5" /> },
-  ];
+  const handleCitationFromStory = (target: HighlightTarget) => {
+    setHighlightTarget(target);
+    setViewMode("teardown");
+  };
 
   return (
-    <div className="h-screen flex flex-col bg-canvas text-ink overflow-hidden">
-      <TopBar
-        papers={papers}
-        activePaperId={activePaper?.paper_id ?? null}
-        onSelectPaper={handleSelectPaper}
-        onDeletePaper={handleDeletePaper}
-        onOpenIngest={() => setIngestOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        settings={settings}
-        theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-        doctorReady={doctorReady}
-      />
+    <>
+      {showLanding || !activePaper ? (
+        <ObsidianMeshLanding
+          papers={papers}
+          settings={settings}
+          theme={theme}
+          doctorReady={doctorReady}
+          onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onIngestArxiv={handleIngestArxiv}
+          onUploadPdf={handleUploadPdf}
+          onSelectPaper={handleSelectPaper}
+        />
+      ) : (
+        <div className="h-screen flex flex-col bg-canvas text-ink overflow-hidden">
+          <TopBar
+            papers={papers}
+            activePaperId={activePaper.paper_id}
+            activeMode={viewMode}
+            onModeChange={setViewMode}
+            onGoHome={() => setShowLanding(true)}
+            onSelectPaper={handleSelectPaper}
+            onDeletePaper={handleDeletePaper}
+            onOpenIngest={() => setIngestOpen(true)}
+            onOpenSettings={() => setSettingsOpen(true)}
+            settings={settings}
+            theme={theme}
+            onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+            doctorReady={doctorReady}
+          />
 
-      <main className="flex-1 min-h-0 p-3">
-        {!activePaper ? (
-          <div className="h-full rounded-lg border border-border bg-surface flex items-center justify-center p-6">
-            <div className="max-w-xl text-center space-y-4">
-              <div className="w-12 h-12 mx-auto rounded-lg border border-accent/40 bg-primary/15 flex items-center justify-center">
-                <FileText className="w-6 h-6 text-accent" />
-              </div>
-              <h1 className="text-xl font-bold tracking-tight text-ink">
-                Surgical Academic Teardown & Video Studio
-              </h1>
-              <p className="text-sm text-muted leading-relaxed">
-                Ingest any arXiv ID or multi-column research PDF to extract lossless LaTeX equations,
-                spatial benchmark tables, citation-audited systems critiques, and narrated Manim explainer videos using your own AI API.
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIngestOpen(true)}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-primary hover:bg-primary/90 text-on-primary text-xs font-semibold cursor-pointer"
-                >
-                  <FilePlus2 className="w-4 h-4" />
-                  <span>Ingest PDF or arXiv Paper</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen(true)}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-border bg-canvas hover:border-accent text-xs font-medium text-ink cursor-pointer"
-                >
-                  <Settings className="w-4 h-4 text-accent" />
-                  <span>Configure BYO AI API</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="h-full grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-0">
-            {/* Left Split Pane: PDF / Sections / Equations / Tables / Figures */}
-            <div className="lg:col-span-5 h-full min-h-[360px] overflow-hidden">
-              <SourceInspector paper={activePaper} highlightTarget={highlightTarget} />
-            </div>
+          <main className="flex-1 min-h-0">
+            {viewMode === "story" && (
+              <ScrollytellingView
+                paper={activePaper}
+                settings={settings}
+                manimReady={doctorReady.manim && doctorReady.ffmpeg}
+                onPaperUpdated={refreshActivePaper}
+                onJumpToCitation={handleCitationFromStory}
+                onOpenVideoStudio={() => setViewMode("video")}
+              />
+            )}
 
-            {/* Right Split Pane: Teardown / Chat / Compare / Video Studio */}
-            <section className="lg:col-span-7 h-full min-h-[420px] flex flex-col bg-surface border border-border rounded-lg overflow-hidden">
-              <nav
-                aria-label="Workspace mode"
-                className="px-3 pt-2 border-b border-border bg-canvas/40 flex items-center gap-1 overflow-x-auto"
-              >
-                {rightTabs.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setRightTab(t.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
-                      rightTab === t.id
-                        ? "border-accent text-accent"
-                        : "border-transparent text-muted hover:text-ink"
-                    }`}
-                  >
-                    {t.icon}
-                    <span>{t.label}</span>
-                  </button>
-                ))}
-              </nav>
-
-              <div className="flex-1 min-h-0 overflow-hidden">
-                {rightTab === "teardown" && (
+            {viewMode === "teardown" && (
+              <div className="h-full p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-0">
+                <div className="lg:col-span-5 h-full min-h-[360px] overflow-hidden">
+                  <SourceInspector paper={activePaper} highlightTarget={highlightTarget} />
+                </div>
+                <section className="lg:col-span-7 h-full min-h-[420px] flex flex-col bg-surface border border-border rounded-lg overflow-hidden">
                   <TeardownWorkspace
                     paper={activePaper}
                     llmConfig={settings.analysis}
                     onPaperUpdated={refreshActivePaper}
                     onCitationClick={setHighlightTarget}
                   />
-                )}
-                {rightTab === "chat" && (
+                </section>
+              </div>
+            )}
+
+            {viewMode === "chat" && (
+              <div className="h-full p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-0">
+                <div className="lg:col-span-5 h-full min-h-[360px] overflow-hidden">
+                  <SourceInspector paper={activePaper} highlightTarget={highlightTarget} />
+                </div>
+                <section className="lg:col-span-7 h-full min-h-[420px] flex flex-col bg-surface border border-border rounded-lg overflow-hidden">
                   <PaperChat
                     paper={activePaper}
                     llmConfig={settings.analysis}
                     onPaperUpdated={refreshActivePaper}
                     onCitationClick={setHighlightTarget}
                   />
-                )}
-                {rightTab === "compare" && (
-                  <CompareView
-                    papers={papers}
-                    activePaperId={activePaper.paper_id}
-                    llmConfig={settings.analysis}
-                  />
-                )}
-                {rightTab === "video" && (
+                </section>
+              </div>
+            )}
+
+            {viewMode === "video" && (
+              <div className="h-full p-3 max-w-6xl mx-auto">
+                <section className="h-full flex flex-col bg-surface border border-border rounded-lg overflow-hidden">
                   <VideoStudio
                     paper={activePaper}
                     settings={settings}
                     manimReady={doctorReady.manim && doctorReady.ffmpeg}
                     onPaperUpdated={refreshActivePaper}
                   />
-                )}
+                </section>
               </div>
-            </section>
-          </div>
-        )}
-      </main>
+            )}
+
+            {viewMode === "compare" && (
+              <div className="h-full p-3 max-w-6xl mx-auto">
+                <section className="h-full flex flex-col bg-surface border border-border rounded-lg overflow-hidden">
+                  <CompareView
+                    papers={papers}
+                    activePaperId={activePaper.paper_id}
+                    llmConfig={settings.analysis}
+                  />
+                </section>
+              </div>
+            )}
+          </main>
+        </div>
+      )}
 
       <IngestModal
         open={ingestOpen}
@@ -335,7 +328,7 @@ export function App() {
         settings={settings}
         onSave={handleSaveSettings}
       />
-    </div>
+    </>
   );
 }
 

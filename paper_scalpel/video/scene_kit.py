@@ -34,6 +34,17 @@ from manim import (
 )
 
 PALETTES = {
+    "arxiv_obsidian": {
+        "bg": "#050506",
+        "surface": "#111114",
+        "border": "#26262C",
+        "text": "#F2F2F5",
+        "muted": "#8E8E98",
+        "primary": "#B31B1B",
+        "accent": "#EF4444",
+        "bar_muted": "#3F3F46",
+        "warn": "#F59E0B",
+    },
     "3b1b_dark": {
         "bg": "#0E1512",
         "surface": "#19211D",

@@ -4,30 +4,30 @@
 
 :root,
 [data-theme="dark"] {
-  --bg: #0e1512;
-  --surface: #19211d;
-  --surface-2: #1f2a25;
-  --border: #252d29;
-  --text: #e7f6ef;
-  --muted: #90a69b;
-  --primary: #0a8662;
+  --bg: #050506;
+  --surface: #0c0c0f;
+  --surface-2: #141418;
+  --border: rgba(255, 255, 255, 0.11);
+  --text: #ececef;
+  --muted: #8e8e98;
+  --primary: #b31b1b;
   --on-primary: #ffffff;
-  --accent: #30b88b;
+  --accent: #ef4444;
   --warn: #f59e0b;
-  --danger: #ef4444;
+  --danger: #f87171;
   color-scheme: dark;
 }
 
 [data-theme="light"] {
-  --bg: #f4fefa;
-  --surface: #ebf4f0;
-  --surface-2: #e1ede7;
-  --border: #c5d6ce;
-  --text: #131d19;
-  --muted: #4b6258;
-  --primary: #0a8662;
+  --bg: #faf9f7;
+  --surface: #ffffff;
+  --surface-2: #f2f0ec;
+  --border: rgba(17, 17, 19, 0.12);
+  --text: #111113;
+  --muted: #5a5a63;
+  --primary: #b31b1b;
   --on-primary: #ffffff;
-  --accent: #00835f;
+  --accent: #b31b1b;
   --warn: #b45309;
   --danger: #dc2626;
   color-scheme: light;
@@ -44,7 +44,7 @@ body,
   margin: 0;
   background-color: var(--bg);
   color: var(--text);
-  font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  font-family: "Geist", ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -53,7 +53,29 @@ body,
   outline-offset: 2px;
 }
 
+@keyframes shardDrift {
+  0%,
+  100% {
+    transform: translate3d(0px, 0px, 0px) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0px, -10px, 0px) rotate(1.6deg);
+  }
+}
+
+.shard-float {
+  animation: shardDrift 11s ease-in-out infinite;
+}
+
+.shard-float-slow {
+  animation: shardDrift 15s ease-in-out infinite reverse;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .shard-float,
+  .shard-float-slow {
+    animation: none !important;
+  }
   *,
   *::before,
   *::after {
@@ -66,8 +88,8 @@ body,
 
 /* Crisp custom scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
@@ -75,10 +97,10 @@ body,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
+  background: rgba(142, 142, 152, 0.28);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--muted);
+  background: rgba(142, 142, 152, 0.5);
 }
