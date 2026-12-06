@@ -1,0 +1,236 @@
+export type StylePreset = "3b1b_dark" | "chalkboard" | "paper_light";
+export type BeatType =
+  | "hook"
+  | "architecture"
+  | "equation"
+  | "benchmark"
+  | "ablation"
+  | "verdict";
+
+export type AnalysisModuleId =
+  | "executive_summary"
+  | "topics_and_math"
+  | "benchmarks_and_ablations"
+  | "bottlenecks_and_critique";
+
+export interface ProviderPreset {
+  id: string;
+  label: string;
+  base_url: string;
+  default_model: string;
+  is_local: boolean;
+  default_ctx: number;
+  suggestions: string[];
+}
+
+export interface LLMConfigPayload {
+  provider_mode: string;
+  base_url: string;
+  model_name: string;
+  api_key: string;
+  temperature: number;
+  num_ctx: number;
+  max_output_tokens: number;
+  execution_strategy: string;
+  strip_references: boolean;
+}
+
+export interface PaperSummary {
+  paper_id: string;
+  title: string;
+  arxiv_id: string | null;
+  source_type: string;
+  page_count: number;
+  tokens_cleaned: number;
+  created_at: string;
+}
+
+export interface ExtractedSection {
+  name: string;
+  content: string;
+  tokens: number;
+}
+
+export interface ExtractedTable {
+  table_id: string;
+  page_number: number;
+  caption: string;
+  markdown: string;
+  row_count: number;
+  col_count: number;
+}
+
+export interface ExtractedEquation {
+  eq_id: string;
+  label: string;
+  latex: string;
+  page_number: number;
+  section: string;
+}
+
+export interface ExtractedFigure {
+  figure_id: string;
+  page_number: number;
+  caption: string;
+  width: number;
+  height: number;
+  image_b64: string;
+}
+
+export interface BenchmarkChart {
+  table_id: string;
+  page_number: number;
+  caption: string;
+  label_column: string;
+  metric_columns: string[];
+  rows: Array<Record<string, string | number>>;
+}
+
+export interface VerificationItem {
+  citation: string;
+  kind: "section" | "equation" | "table" | "figure" | "number";
+  status: "verified" | "unverified";
+  reason: string;
+}
+
+export interface VerificationReport {
+  faithfulness_score: number;
+  total_citations: number;
+  verified_count: number;
+  unverified_count: number;
+  missing_data_disclosures: number;
+  items: VerificationItem[];
+}
+
+export interface ModuleAnalysisRecord {
+  content: string;
+  telemetry?: Record<string, unknown>;
+  reasoning?: string;
+  verification?: VerificationReport;
+  updated_at?: string;
+}
+
+export interface ChatSource {
+  chunk_id: string;
+  section: string;
+  kind: string;
+  page_number: number;
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+  sources?: ChatSource[];
+  reasoning?: string;
+  verification?: VerificationReport;
+}
+
+export interface FlowNode {
+  id: string;
+  label: string;
+  sublabel: string;
+}
+
+export interface FlowEdge {
+  src: string;
+  dst: string;
+  label: string;
+}
+
+export interface ChartDatum {
+  label: string;
+  value: number;
+  unit: string;
+  highlight: boolean;
+}
+
+export interface SceneVisualSpec {
+  bullet_points: string[];
+  equations: string[];
+  flow_nodes: FlowNode[];
+  flow_edges: FlowEdge[];
+  chart_title: string;
+  chart_items: ChartDatum[];
+  callout: string;
+}
+
+export interface StoryboardScene {
+  scene_id: string;
+  beat_type: BeatType;
+  title: string;
+  subtitle: string;
+  narration: string;
+  duration_sec: number;
+  citations: string[];
+  visual: SceneVisualSpec;
+}
+
+export interface VideoStoryboard {
+  paper_title: string;
+  arxiv_id: string | null;
+  style_preset: StylePreset;
+  target_duration_sec: number;
+  scenes: StoryboardScene[];
+}
+
+export interface RenderConfigPayload {
+  quality: "low" | "medium" | "high";
+  tts_mode: "edge" | "openai" | "silent";
+  tts_voice: string;
+  max_retries: number;
+  enable_vision_qa: boolean;
+  burn_subtitles: boolean;
+  use_llm_coder: boolean;
+  tts_base_url: string;
+  tts_api_key: string;
+  tts_model: string;
+}
+
+export interface RenderEvent {
+  step: string;
+  status: "info" | "success" | "warning" | "error";
+  message: string;
+  scene_id?: string | null;
+  progress: number;
+  code?: string | null;
+}
+
+export interface PaperDetail {
+  paper_id: string;
+  title: string;
+  authors_or_header: string;
+  arxiv_id: string | null;
+  source_type: string;
+  has_pdf: boolean;
+  page_count: number;
+  total_tokens_raw: number;
+  total_tokens_cleaned: number;
+  reference_tokens_saved: number;
+  sections: ExtractedSection[];
+  tables: ExtractedTable[];
+  equations: ExtractedEquation[];
+  figures: ExtractedFigure[];
+  benchmarks: BenchmarkChart[];
+  analyses: Record<string, ModuleAnalysisRecord>;
+  chat_messages: ChatMessage[];
+  storyboard: VideoStoryboard | null;
+}
+
+export interface HighlightTarget {
+  kind: "pdf" | "section" | "equation" | "table" | "figure";
+  ref: string;
+  page?: number;
+}
+
+export interface TaskSettings {
+  analysis: LLMConfigPayload;
+  useSeparateVideoModel: boolean;
+  videoCoder: LLMConfigPayload;
+  useVisionQaModel: boolean;
+  visionQa: LLMConfigPayload;
+  ttsMode: "edge" | "openai" | "silent";
+  ttsVoice: string;
+  ttsBaseUrl: string;
+  ttsApiKey: string;
+  ttsModel: string;
+}
