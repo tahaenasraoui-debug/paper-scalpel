@@ -1,14 +1,61 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "paper-scalpel"
-version = "0.1.0"
-description = "Layout-aware academic PDF parser and hybrid local/cloud LLM technical teardown studio."
+version = "2.0.0"
+description = "Layout-aware academic PDF & arXiv LaTeX parser, verified technical teardown engine, and sandboxed BYO-API Manim video studio."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
+dependencies = [
+    "pymupdf>=1.25.0",
+    "pymupdf4llm>=0.0.17",
+    "openai>=1.63.0",
+    "tiktoken>=0.9.0",
+    "python-dotenv>=1.0.1",
+    "httpx>=0.28.0",
+    "pydantic>=2.7.0",
+    "rank-bm25>=0.2.2",
+]
+
+[project.optional-dependencies]
+server = [
+    "fastapi>=0.115.0,<1.0.0",
+    "uvicorn[standard]>=0.32.0,<1.0.0",
+    "python-multipart>=0.0.18",
+]
+video = [
+    "manim>=0.19.0,<0.20.0",
+    "edge-tts>=6.1.12",
+]
+legacy-ui = [
+    "streamlit==1.42.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.8.0",
+    "httpx>=0.28.0",
+    "streamlit==1.42.0",
+]
+all = [
+    "paper-scalpel[server,video,legacy-ui]",
+]
+
+[project.scripts]
+scalpel = "paper_scalpel.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["paper_scalpel*"]
+
+[tool.setuptools.package-data]
+paper_scalpel = ["static/**/*", "static/*", "video/*.py"]
 
 [tool.ruff]
 target-version = "py310"
 line-length = 100
+exclude = ["frontend"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
