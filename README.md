@@ -3,9 +3,7 @@
 [![CI](https://github.com/tahaenasraoui-debug/paper-scalpel/actions/workflows/ci.yml/badge.svg)](https://github.com/tahaenasraoui-debug/paper-scalpel/actions/workflows/ci.yml)
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)
 ![Streamlit](https://img.shields.io/badge/UI-Streamlit%201.42-FF4B4B.svg)
-![PyMuPDF4LLM](https://img.shields.io/badge/PDF-PyMuPDF4LLM-success.svg)
-![Local AI](https://img.shields.io/badge/Local%20AI-Ollama%20%7C%20llama.cpp-orange.svg)
-![Cloud APIs](https://img.shields.io/badge/Cloud-Kimi%20%7C%20OpenAI%20%7C%20Gemini%20%7C%20Claude-purple.svg)
+![PyMuPDF4LLM](https://img.shields.io/badge/PDF-PyMuPDF4LLM-success.svg) APIs](https://img.shields.io/badge/Cloud-Kimi%20%7C%20OpenAI%20%7C%20Gemini%20%7C%20Claude-purple.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 Layout-aware academic PDF parser and technical analysis tool built with Streamlit and PyMuPDF. Extracts two-column text, LaTeX equations, and benchmark tables cleanly, then runs structured analysis using either local LLMs (Ollama / llama.cpp) or OpenAI-compatible cloud APIs — automatically choosing between full-context passes and section-routed map-reduce to fit smaller VRAM/context budgets.
