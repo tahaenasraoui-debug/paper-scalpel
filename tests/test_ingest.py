@@ -254,3 +254,16 @@ def test_latex_headings_take_the_numbers_printed_in_the_pdf() -> None:
         "A. Experimental Details",
         "A.1. Synthetic Tasks",
     ]
+
+
+def test_latex_layout_options_do_not_reach_the_prose() -> None:
+    tex = r"""\begin{document}
+\section{Experiments}
+\iftoggle{arxiv}{In this part we test the model.}{}
+\begin{itemize}[leftmargin=*,topsep=0pt]
+\item Language modeling.
+\end{itemize}
+\end{document}"""
+    md = AcademicPaperParser().parse_latex_source(tex).raw_markdown
+    assert "In this part we test the model." in md
+    assert "arxiv" not in md and "leftmargin" not in md

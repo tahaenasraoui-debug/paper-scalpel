@@ -574,6 +574,7 @@ class AcademicPaperParser:
 
             out = re.sub(r"\$\$.*?\$\$", _protect_eq, src, flags=re.DOTALL)
             out = re.sub(r"\\begin\{(?:figure|table)\*?\}[\s\S]*?\\end\{(?:figure|table)\*?\}", "\n", out)
+            out = re.sub(r"\\iftoggle\{[^}]*\}", "", out)
             out = self._strip_latex_commands(out)
 
             # Replace readable prose cross-references instead of leaking [sec:...] keys
@@ -604,7 +605,7 @@ class AcademicPaperParser:
             )
             out = re.sub(r"\\item\b(?:\[[^\]]*\])?", "\n- ", out)
             out = re.sub(
-                r"\\(?:begin|end)\{(?:itemize|enumerate|description|center|quote|flushleft|flushright|minipage)\}",
+                r"\\(?:begin|end)\{(?:itemize|enumerate|description|center|quote|flushleft|flushright|minipage)\}(?:\[[^\]]*\])?",
                 "\n",
                 out,
             )

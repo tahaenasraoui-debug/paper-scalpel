@@ -254,7 +254,7 @@ function drawCanvasSceneFrame(
         ctx.globalAlpha = 1;
       }
     }
-    const status = morphed ? mg.after_caption || "Uniform compressed fit" : mg.before_caption || "Outlier hotspots inflate range";
+    const status = morphed ? mg.after_caption || "" : mg.before_caption || "";
     ctx.fillStyle = morphed ? goodColor : warnColor;
     ctx.font = 'bold 18px "Geist Mono", monospace';
     ctx.fillText(status.slice(0, 62), 340, 520);
@@ -740,8 +740,8 @@ export const WebManimCanvas: React.FC<WebManimCanvasProps> = ({
                 }}
               >
                 {sceneProgress >= 0.45
-                  ? vis.matrix_grid.after_caption || "Compact normalized layout"
-                  : vis.matrix_grid.before_caption || "Outlier channels inflate range"}
+                  ? vis.matrix_grid.after_caption || ""
+                  : vis.matrix_grid.before_caption || ""}
               </div>
             </div>
           )}
