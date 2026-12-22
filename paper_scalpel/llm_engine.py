@@ -10,27 +10,12 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 from collections.abc import Generator
 from dataclasses import dataclass, field
 from enum import Enum
 
 import httpx
 from openai import APIConnectionError, APIStatusError, OpenAI
-
-_ORIGINAL_OPENAI = OpenAI
-
-
-def _get_openai_cls():
-    """Supports patching either `paper_scalpel.llm_engine.OpenAI` or legacy `llm_engine.OpenAI`."""
-    if OpenAI is not _ORIGINAL_OPENAI:
-        return OpenAI
-    shim = sys.modules.get("llm_engine")
-    if shim is not None and hasattr(shim, "OpenAI"):
-        shim_cls = shim.OpenAI
-        if shim_cls is not _ORIGINAL_OPENAI:
-            return shim_cls
-    return OpenAI
 
 
 class ProviderMode(str, Enum):
@@ -219,7 +204,7 @@ class HybridLLMEngine:
             if config.api_key and config.api_key.strip()
             else "local-no-key-required"
         )
-        openai_cls = _get_openai_cls()
+        openai_cls = OpenAI
         self.client = openai_cls(
             base_url=config.base_url.strip(),
             api_key=effective_key,
@@ -466,7 +451,7 @@ class HybridLLMEngine:
         """Tests connectivity to the configured endpoint and returns sorted model IDs."""
         effective_key = api_key.strip() if api_key and api_key.strip() else "local-no-key-required"
         try:
-            openai_cls = _get_openai_cls()
+            openai_cls = OpenAI
             client = openai_cls(
                 base_url=base_url.strip(),
                 api_key=effective_key,

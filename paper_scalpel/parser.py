@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import base64
 import re
-import sys
 
 import fitz  # PyMuPDF
 import pymupdf4llm
@@ -28,8 +27,6 @@ try:
 except Exception:
     _ENCODER = None
 
-_ORIGINAL_ENCODER = _ENCODER
-
 CANONICAL_SECTIONS: tuple[str, ...] = (
     "Abstract",
     "Introduction",
@@ -42,27 +39,13 @@ CANONICAL_SECTIONS: tuple[str, ...] = (
 )
 
 
-def _active_encoder():
-    if _ENCODER is None and _ORIGINAL_ENCODER is not None:
-        return None
-    shim = sys.modules.get("parser")
-    if shim is not None and hasattr(shim, "_ENCODER"):
-        shim_enc = shim._ENCODER
-        if shim_enc is None and _ORIGINAL_ENCODER is not None:
-            return None
-        if shim_enc is not _ORIGINAL_ENCODER:
-            return shim_enc
-    return _ENCODER
-
-
 def estimate_tokens(text: str) -> int:
     """Estimates LLM token count using cl100k_base or a conservative heuristic."""
     if not text:
         return 0
-    encoder = _active_encoder()
-    if encoder is not None:
+    if _ENCODER is not None:
         try:
-            return len(encoder.encode(text, disallowed_special=()))
+            return len(_ENCODER.encode(text, disallowed_special=()))
         except Exception:
             pass
     # Fallback: ~3.8 characters per token in dense technical/LaTeX text
@@ -496,25 +479,34 @@ class AcademicPaperParser:
             flags=re.DOTALL,
         )
 
-        # Convert sections / subsections / paragraphs to Markdown headings
-        section_num = 0
+        # Number headings the way LaTeX prints them, so the model can cite real section numbers
+        counters = [0, 0, 0]
+        in_appendix = False
 
-        def _repl_section(match: re.Match[str]) -> str:
-            nonlocal section_num
-            section_num += 1
-            heading_txt = re.sub(r"\\[a-zA-Z]+\*?|\{|\}", " ", match.group(1))
-            heading_txt = re.sub(r"\s+", " ", heading_txt).strip()
-            return f"\n\n## {section_num}. {heading_txt}\n\n"
+        def _repl_heading(match: re.Match[str]) -> str:
+            nonlocal in_appendix
+            if match.group("appendix"):
+                in_appendix = True
+                counters[:] = [0, 0, 0]
+                return "\n\n"
+            level = match.group("level").count("sub")
+            title = re.sub(r"\\[a-zA-Z]+\*?|\{|\}", " ", match.group("title"))
+            title = re.sub(r"\s+", " ", title).strip()
+            hashes = "##" if level == 0 else "###"
+            if match.group("star"):
+                return f"\n\n{hashes} {title}\n\n"
+            counters[level] += 1
+            counters[level + 1 :] = [0] * (2 - level)
+            parts = [str(n) for n in counters[: level + 1]]
+            if in_appendix:
+                parts[0] = chr(ord("A") + min(counters[0], 26) - 1) if counters[0] else "A"
+            return f"\n\n{hashes} {'.'.join(parts)}. {title}\n\n"
 
-        body = re.sub(r"\\section\*?\{([^{}]+)\}", _repl_section, body)
         body = re.sub(
-            r"\\subsection\*?\{([^{}]+)\}",
-            lambda m: f"\n\n### {re.sub(r'[{}]', '', m.group(1)).strip()}\n\n",
-            body,
-        )
-        body = re.sub(
-            r"\\subsubsection\*?\{([^{}]+)\}",
-            lambda m: f"\n\n### {re.sub(r'[{}]', '', m.group(1)).strip()}\n\n",
+            r"(?P<appendix>\\appendix\b|\\begin\{appendi(?:x|ces)\})"
+            r"|\\(?P<level>(?:sub){0,2})section(?P<star>\*?)\s*(?:\[[^\]]*\])?"
+            r"\s*\{(?P<title>(?:[^{}]|\{[^{}]*\})+)\}",
+            _repl_heading,
             body,
         )
         body = re.sub(

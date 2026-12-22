@@ -32,7 +32,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY pyproject.toml requirements.txt README.md LICENSE ./
 COPY paper_scalpel/ ./paper_scalpel/
-COPY parser.py analyzer.py llm_engine.py prompts.py app.py ./
 COPY --from=frontend-builder /build/paper_scalpel/static ./paper_scalpel/static
 
 RUN pip install --no-cache-dir --upgrade pip && \

@@ -3,8 +3,9 @@ from __future__ import annotations
 import fitz
 import pytest
 
-import parser as parser_mod
-from parser import AcademicPaperParser, ExtractedTable, ParsedPaper, estimate_tokens
+import paper_scalpel.parser as parser_mod
+from paper_scalpel.models import ExtractedTable, ParsedPaper
+from paper_scalpel.parser import AcademicPaperParser, estimate_tokens
 
 
 def test_estimate_tokens_empty_and_fallback(monkeypatch: pytest.MonkeyPatch) -> None:

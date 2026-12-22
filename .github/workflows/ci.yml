@@ -28,9 +28,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev,server]" edge-tts
 
-      - name: Byte-compile Python modules
-        run: python -m py_compile app.py analyzer.py llm_engine.py parser.py prompts.py
-
       - name: Run Ruff linter
         run: ruff check .
 

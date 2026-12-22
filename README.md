@@ -107,14 +107,6 @@ scalpel video --demo-attention --quality low --tts silent --out demo.mp4
 scalpel compare 1706.03762 2205.14135 --provider ollama --out diff.md
 ```
 
-### Legacy Streamlit UI
-
-The original Streamlit app remains functional via backwards-compatible root shims:
-
-```bash
-streamlit run app.py
-```
-
 ## Contributing & Verification
 
 Run all automated checks before opening a pull request:
