@@ -167,21 +167,37 @@ def renumber_headings(markdown: str, page_texts: list[str]) -> str:
     def squash(title: str) -> str:
         return re.sub(r"[^a-z0-9]", "", title.lower())
 
-    remaining = [(squash(h.title), h.key) for h in printed]
+    def same(latex: re.Match[str], head: _Heading) -> bool:
+        ours, theirs = squash(latex.group("title")), squash(head.title)
+        # A long title wraps in the PDF, so one side may be only the first line.
+        return (
+            latex.group("num").count(".") == len(head.key) - 1
+            and min(len(ours), len(theirs)) >= 4
+            and (ours.startswith(theirs) or theirs.startswith(ours))
+        )
 
-    def replace(match: re.Match[str]) -> str:
-        title = squash(match.group("title"))
-        for i, (candidate, key) in enumerate(remaining):
-            # A long title wraps in the PDF, so one side may be only the first line.
-            if min(len(candidate), len(title)) >= 4 and (
-                title.startswith(candidate) or candidate.startswith(title)
-            ):
-                del remaining[: i + 1]
-                return f"{match.group('hashes')} {format_section(key)}. {match.group('title')}"
-        return f"{match.group('hashes')} {match.group('title')}"
+    heading_re = re.compile(rf"^(?P<hashes>#{{2,3}}) (?P<num>{_NUM})\. (?P<title>.+)$", re.MULTILINE)
+    found = list(heading_re.finditer(markdown))
+    # Longest common subsequence: the alignment that matches the most headings in order.
+    size = [[0] * (len(printed) + 1) for _ in range(len(found) + 1)]
+    for i in range(len(found) - 1, -1, -1):
+        for j in range(len(printed) - 1, -1, -1):
+            size[i][j] = max(size[i + 1][j], size[i][j + 1])
+            if same(found[i], printed[j]):
+                size[i][j] = max(size[i][j], 1 + size[i + 1][j + 1])
+    numbers: dict[int, str] = {}
+    i = j = 0
+    while i < len(found) and j < len(printed):
+        if size[i][j] == size[i + 1][j]:
+            i += 1
+        elif size[i][j] == size[i][j + 1]:
+            j += 1
+        else:
+            numbers[found[i].start()] = f"{format_section(printed[j].key)}. "
+            i, j = i + 1, j + 1
 
-    return re.sub(
-        rf"^(?P<hashes>#{{2,3}}) {_NUM}\. (?P<title>.+)$", replace, markdown, flags=re.MULTILINE
+    return heading_re.sub(
+        lambda m: f"{m.group('hashes')} {numbers.get(m.start(), '')}{m.group('title')}", markdown
     )
 
 
