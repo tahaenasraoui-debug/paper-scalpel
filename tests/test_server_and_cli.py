@@ -2,13 +2,19 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from unittest.mock import patch
 
 import fitz
+import pytest
 from fastapi.testclient import TestClient
 
-from paper_scalpel.server import create_app
+from paper_scalpel.cli import resolve_api_key
+from paper_scalpel.llm_engine import ProviderMode
+from paper_scalpel.models import ParsedPaper
+from paper_scalpel.server import JobManager, create_app
+from paper_scalpel.storage import WorkspaceStore
 
 
 def _make_pdf_bytes(title: str = "Test Paper: Fast Sparse Routing") -> bytes:
@@ -30,7 +36,12 @@ def _make_pdf_bytes(title: str = "Test Paper: Fast Sparse Routing") -> bytes:
     return pdf_bytes
 
 
-def test_server_endpoints_end_to_end(tmp_path: Path) -> None:
+def test_server_endpoints_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The built frontend is not in git, so stand in for it.
+    static = tmp_path / "static"
+    static.mkdir()
+    (static / "index.html").write_text("<title>Paper Scalpel</title>")
+    monkeypatch.setattr("paper_scalpel.server._STATIC_DIR", static)
     app = create_app(data_dir=tmp_path)
     client = TestClient(app)
 
@@ -134,3 +145,61 @@ def test_cli_doctor_and_help() -> None:
         timeout=20,
     )
     assert "Paper Scalpel 2.0" in res.stdout
+
+
+def test_environment_keys_only_go_to_the_official_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "env-key")
+    monkeypatch.setenv("LLM_API_KEY", "fallback-key")
+    openai = ProviderMode.CLOUD_OPENAI
+    assert resolve_api_key(openai, "", "https://api.openai.com/v1") == "env-key"
+    for url in (
+        "https://evil.example/v1",
+        "http://api.openai.com/v1",
+        "https://api.openai.com.evil.example/v1",
+        "https://api.openai.com@evil.example/v1",
+        "https://api.openai.com:8443/v1",
+    ):
+        assert resolve_api_key(openai, "", url) == ""
+        assert resolve_api_key(openai, "typed", url) == "typed"
+    assert resolve_api_key(ProviderMode.CUSTOM_ENDPOINT, "", "https://evil.example/v1") == ""
+
+
+def _store_with_job(tmp_path: Path) -> WorkspaceStore:
+    store = WorkspaceStore(data_dir=tmp_path)
+    store.save_paper(ParsedPaper("T", "A", 1, "text", "text"), content_hash="a" * 64)
+    store.create_render_job("job", str(store.list_papers()[0]["paper_id"]))
+    return store
+
+
+def test_job_finishing_while_a_page_connects_still_ends_the_stream(tmp_path: Path) -> None:
+    store = _store_with_job(tmp_path)
+    jobs = JobManager(store)
+    store.update_render_job("job", status="running")
+    real_get = store.get_render_job
+    finisher: list[threading.Thread] = []
+
+    def finish() -> None:
+        jobs._record("job", [], {"step": "last"})
+        store.update_render_job("job", status="completed")
+        jobs._publish("job", None)
+
+    def get_then_finish(job_id: str) -> dict[str, object] | None:
+        job = real_get(job_id)
+        if not finisher:  # the job completes right after the page has read "running"
+            finisher.append(threading.Thread(target=finish))
+            finisher[0].start()
+            finisher[0].join(timeout=0.3)
+        return job
+
+    with patch.object(store, "get_render_job", get_then_finish):
+        q = jobs.subscribe("job")
+    assert q.get(timeout=3) == {"step": "last"}
+    assert q.get(timeout=3) is None
+
+
+def test_jobs_left_open_by_a_stopped_server_are_marked_failed(tmp_path: Path) -> None:
+    store = _store_with_job(tmp_path)
+    store.update_render_job("job", status="running")
+    jobs = JobManager(store)
+    assert jobs.subscribe("job").get(timeout=1) is None
+    assert store.get_render_job("job")["status"] == "failed"  # type: ignore[index]

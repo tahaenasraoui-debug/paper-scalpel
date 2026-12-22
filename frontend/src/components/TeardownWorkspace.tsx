@@ -3,6 +3,7 @@ import {
   BarChart3,
   Brain,
   CheckCircle2,
+  CircleDashed,
   Download,
   Loader2,
   Play,
@@ -20,6 +21,30 @@ import type {
 } from "../types";
 import { BenchmarkCharts } from "./BenchmarkCharts";
 import { MarkdownMath } from "./MarkdownMath";
+
+const VERDICT_TEXT: Record<VerificationReport["verdict"], string> = {
+  nothing_to_check: "No citations to check",
+  missing_references: "Some cited sources do not exist in this paper",
+  needs_review: "Some items were not found and need checking",
+  all_found: "All references and numbers found",
+};
+
+const VerdictIcon: React.FC<{ verdict: VerificationReport["verdict"]; className: string }> = ({
+  verdict,
+  className,
+}) => {
+  const label = VERDICT_TEXT[verdict];
+  if (verdict === "all_found")
+    return <CheckCircle2 aria-label={label} className={`${className} text-accent`} />;
+  if (verdict === "nothing_to_check")
+    return <CircleDashed aria-label={label} className={`${className} text-muted`} />;
+  return (
+    <ShieldAlert
+      aria-label={label}
+      className={`${className} ${verdict === "missing_references" ? "text-danger" : "text-warn"}`}
+    />
+  );
+};
 
 interface TeardownWorkspaceProps {
   paper: PaperDetail;
@@ -252,9 +277,7 @@ export const TeardownWorkspace: React.FC<TeardownWorkspaceProps> = ({
               {running && <Loader2 className="w-3 h-3 animate-spin text-accent" />}
               <span>{mod.short}</span>
               {rec?.verification && (
-                <span className="font-mono text-[10px] px-1 rounded bg-surface-2 text-accent">
-                  {rec.verification.faithfulness_score}%
-                </span>
+                <VerdictIcon verdict={rec.verification.verdict} className="w-3 h-3" />
               )}
             </button>
           );
@@ -307,18 +330,21 @@ export const TeardownWorkspace: React.FC<TeardownWorkspaceProps> = ({
             {currentRecord?.verification && (
               <div className="px-3 py-2 rounded-md border border-border bg-canvas/80 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2">
-                  {currentRecord.verification.unverified_count === 0 ? (
-                    <CheckCircle2 className="w-4 h-4 text-accent shrink-0" />
-                  ) : (
-                    <ShieldAlert className="w-4 h-4 text-warn shrink-0" />
-                  )}
+                  <VerdictIcon
+                    verdict={currentRecord.verification.verdict}
+                    className="w-4 h-4 shrink-0"
+                  />
                   <span className="font-medium text-ink">
-                    Citation Grounding Audit: {currentRecord.verification.faithfulness_score}%
+                    {VERDICT_TEXT[currentRecord.verification.verdict]}
                   </span>
-                  <span className="font-mono text-[11px] text-muted">
-                    ({currentRecord.verification.verified_count}/
-                    {currentRecord.verification.total_citations} citations matched in paper)
-                  </span>
+                  {currentRecord.verification.references_total > 0 && (
+                    <span className="font-mono text-[11px] text-muted">
+                      {currentRecord.verification.references_found}/
+                      {currentRecord.verification.references_total} references exist
+                      {currentRecord.verification.numbers_total > 0 &&
+                        ` · ${currentRecord.verification.numbers_found}/${currentRecord.verification.numbers_total} numbers found in the cited source`}
+                    </span>
+                  )}
                 </div>
                 <span className="font-mono text-[11px] text-muted">
                   Missing-data flags: {currentRecord.verification.missing_data_disclosures}

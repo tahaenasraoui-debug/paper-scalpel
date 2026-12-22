@@ -1,7 +1,7 @@
 import React from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import type { HighlightTarget, VerificationReport } from "../types";
+import type { CheckStatus, HighlightTarget, VerificationReport } from "../types";
 
 interface MarkdownMathProps {
   content: string;
@@ -52,11 +52,20 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
   onCitationClick,
 }) => {
   const statusMap = React.useMemo(() => {
-    const m = new Map<string, "verified" | "unverified">();
+    // Worst result per citation bracket, with the reasons to show on hover.
+    const rank: Record<CheckStatus, number> = { found: 0, check: 1, missing: 2 };
+    const m = new Map<string, { status: CheckStatus; reasons: string[] }>();
+    const itemStatus = new Map<string, { status: CheckStatus; reason: string }>();
     for (const item of verification?.items ?? []) {
-      m.set(item.citation.toLowerCase(), item.status);
+      if (item.kind !== "number") {
+        itemStatus.set(item.citation.toLowerCase(), item);
+      }
+      const entry = m.get(item.group) ?? { status: "found" as CheckStatus, reasons: [] };
+      if (rank[item.status] > rank[entry.status]) entry.status = item.status;
+      if (item.status !== "found") entry.reasons.push(item.reason);
+      m.set(item.group, entry);
     }
-    return m;
+    return { groups: m, items: itemStatus };
   }, [verification]);
 
   const renderInline = (text: string, keyPrefix: string): React.ReactNode[] => {
@@ -109,22 +118,27 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
         const inner = tok.slice(1, -1);
         const target = parseCitationTarget(inner);
         if (target) {
-          const matchedStatus =
-            statusMap.get(inner.toLowerCase()) ??
-            Array.from(statusMap.entries()).find(([k]) => inner.toLowerCase().includes(k))?.[1];
+          // A reference repeated in a different bracket is only listed once, under the first.
+          const single = statusMap.items.get(inner.toLowerCase());
+          const result =
+            statusMap.groups.get(inner) ??
+            (single && { status: single.status, reasons: [single.reason] });
+          const status = result?.status;
           const pillTone =
-            matchedStatus === "unverified"
-              ? "border-warn/60 bg-warn/10 text-warn hover:bg-warn/20"
-              : "border-accent/45 bg-primary/15 text-accent hover:bg-primary/25";
+            status === "missing"
+              ? "border-danger/60 bg-danger/10 text-danger hover:bg-danger/20"
+              : status === "check"
+                ? "border-warn/60 bg-warn/10 text-warn hover:bg-warn/20"
+                : "border-accent/45 bg-primary/15 text-accent hover:bg-primary/25";
           out.push(
             <button
               key={`${keyPrefix}-cit-${idx}`}
               type="button"
               onClick={() => onCitationClick?.(target)}
               title={
-                matchedStatus === "unverified"
-                  ? "Citation not directly matched in extracted headings/tables — inspect source"
-                  : "Jump to source artifact"
+                status === "missing" || status === "check"
+                  ? result?.reasons.join("\n")
+                  : "Jump to source"
               }
               className={`inline-flex items-center px-1.5 py-0.5 mx-0.5 rounded border font-mono text-[11px] leading-tight transition-colors cursor-pointer ${pillTone}`}
             >

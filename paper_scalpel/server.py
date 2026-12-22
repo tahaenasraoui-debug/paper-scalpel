@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from paper_scalpel.analyzer import AnalysisModule, PaperAnalyzer
-from paper_scalpel.cli import _resolve_api_key, run_doctor
+from paper_scalpel.cli import resolve_api_key, run_doctor
 from paper_scalpel.compare import PaperComparator
 from paper_scalpel.ingest import fetch_arxiv_paper
 from paper_scalpel.llm_engine import (
@@ -112,7 +112,7 @@ def _to_llm_config(payload: LLMConfigPayload) -> LLMConfig:
             strategy = es
             break
 
-    api_key = _resolve_api_key(provider, payload.api_key)
+    api_key = resolve_api_key(provider, payload.api_key, payload.base_url)
     return LLMConfig(
         provider_mode=provider,
         base_url=payload.base_url,
@@ -172,6 +172,7 @@ class JobManager:
 
     def __init__(self, store: WorkspaceStore) -> None:
         self.store = store
+        store.fail_interrupted_render_jobs()
         self._lock = threading.Lock()
         self._queues: dict[str, list[queue.Queue[dict[str, object] | None]]] = {}
         self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=2)
@@ -201,21 +202,32 @@ class JobManager:
 
     def _publish(self, job_id: str, payload: dict[str, object] | None) -> None:
         with self._lock:
-            subs = list(self._queues.get(job_id, []))
-        for q in subs:
-            q.put(payload)
+            for q in self._queues.get(job_id, []):
+                q.put(payload)
+
+    def _record(
+        self, job_id: str, events: list[dict[str, object]], event: dict[str, object]
+    ) -> None:
+        """Saves and publishes an event in one step, so a new subscriber gets it exactly once."""
+        with self._lock:
+            events.append(event)
+            self.store.update_render_job(job_id, events=events)
+            for q in self._queues.get(job_id, []):
+                q.put(event)
 
     def subscribe(self, job_id: str) -> queue.Queue[dict[str, object] | None]:
+        """Replays past events, then follows live ones. `None` marks the end of the job."""
         q: queue.Queue[dict[str, object] | None] = queue.Queue()
-        job = self.store.get_render_job(job_id)
-        if job is not None:
-            for ev in job.get("events", []):  # type: ignore[union-attr]
-                q.put(ev)
-            if job["status"] in ("completed", "failed"):
-                q.put(None)
-                return q
+        # Reading and registering under one lock stops the job from finishing in between.
         with self._lock:
-            self._queues.setdefault(job_id, []).append(q)
+            job = self.store.get_render_job(job_id)
+            if job is not None:
+                for ev in job.get("events", []):  # type: ignore[union-attr]
+                    q.put(ev)
+            if job is None or job["status"] in ("completed", "failed"):
+                q.put(None)
+            else:
+                self._queues.setdefault(job_id, []).append(q)
         return q
 
     def unsubscribe(self, job_id: str, q: queue.Queue[dict[str, object] | None]) -> None:
@@ -237,10 +249,7 @@ class JobManager:
         self.store.update_render_job(job_id, status="running")
 
         def _on_event(ev: RenderEvent) -> None:
-            ev_dict = ev.model_dump()
-            events.append(ev_dict)
-            self.store.update_render_job(job_id, events=events)
-            self._publish(job_id, ev_dict)
+            self._record(job_id, events, ev.model_dump())
 
         try:
             coder_engine = HybridLLMEngine(coder_cfg) if coder_cfg is not None else None
@@ -277,14 +286,8 @@ class JobManager:
                 progress=1.0,
                 message=str(exc),
             ).model_dump()
-            events.append(err_ev)
-            self.store.update_render_job(
-                job_id,
-                status="failed",
-                error=str(exc),
-                events=events,
-            )
-            self._publish(job_id, err_ev)
+            self._record(job_id, events, err_ev)
+            self.store.update_render_job(job_id, status="failed", error=str(exc))
         finally:
             self._publish(job_id, None)
 

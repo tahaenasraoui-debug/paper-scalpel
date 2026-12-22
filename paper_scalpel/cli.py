@@ -15,6 +15,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -33,6 +34,7 @@ from paper_scalpel.parser import AcademicPaperParser
 from paper_scalpel.verifier import CitationVerifier
 from paper_scalpel.video.director import StoryboardDirector
 from paper_scalpel.video.pipeline import VideoPipeline
+from paper_scalpel.video.sandbox import isolation_available
 from paper_scalpel.video.schema import RenderConfig, RenderEvent, VideoStoryboard
 
 load_dotenv()
@@ -60,16 +62,27 @@ _PROVIDER_ENV_KEYS: dict[ProviderMode, tuple[str, ...]] = {
     ProviderMode.CLOUD_OPENROUTER: ("OPENROUTER_API_KEY", "LLM_API_KEY"),
     ProviderMode.CLOUD_GROQ: ("GROQ_API_KEY", "LLM_API_KEY"),
     ProviderMode.CLOUD_XAI: ("XAI_API_KEY", "LLM_API_KEY"),
-    ProviderMode.CUSTOM_ENDPOINT: ("LLM_API_KEY", "OPENAI_API_KEY"),
 }
 
 
-def _resolve_api_key(provider: ProviderMode, explicit_key: str | None) -> str:
+def _is_official_address(provider: ProviderMode, base_url: str) -> bool:
+    official = urlsplit(str(PROVIDER_DEFAULTS[provider]["base_url"]))
+    given = urlsplit(base_url.strip())
+    return (given.scheme, given.netloc.lower()) == (official.scheme, official.netloc)
+
+
+def resolve_api_key(provider: ProviderMode, explicit_key: str | None, base_url: str) -> str:
+    """
+    Uses the typed key, or the matching environment key. Environment keys are only sent to
+    the provider's own address, so a request cannot redirect them somewhere else.
+    """
     if explicit_key and explicit_key.strip():
         return explicit_key.strip()
     if provider in (ProviderMode.LOCAL_OLLAMA, ProviderMode.LOCAL_LLAMACPP):
         return "local-no-key-required"
-    for env_name in _PROVIDER_ENV_KEYS.get(provider, ("LLM_API_KEY",)):
+    if provider not in _PROVIDER_ENV_KEYS or not _is_official_address(provider, base_url):
+        return ""
+    for env_name in _PROVIDER_ENV_KEYS[provider]:
         val = os.environ.get(env_name, "").strip()
         if val:
             return val
@@ -85,7 +98,7 @@ def _build_llm_config_from_args(args: argparse.Namespace) -> LLMConfig:
     base_url = getattr(args, "base_url", None) or str(defaults["base_url"])
     model_name = getattr(args, "model", None) or str(defaults["default_model"])
     num_ctx = getattr(args, "num_ctx", None) or int(defaults["default_ctx"])
-    api_key = _resolve_api_key(provider, getattr(args, "api_key", None))
+    api_key = resolve_api_key(provider, getattr(args, "api_key", None), base_url)
     return LLMConfig(
         provider_mode=provider,
         base_url=base_url,
@@ -126,6 +139,12 @@ def run_doctor() -> dict[str, dict[str, object]]:
             checks[mod_name] = {"ok": True, "detail": str(ver)}
         except Exception as exc:
             checks[mod_name] = {"ok": False, "detail": f"missing ({exc})"}
+
+    isolated = isolation_available()
+    checks["ai_scene_isolation"] = {
+        "ok": isolated,
+        "detail": "bwrap" if isolated else "bwrap not usable: videos use built-in templates only",
+    }
 
     static_index = Path(__file__).resolve().parent / "static" / "index.html"
     checks["studio_ui_build"] = {
