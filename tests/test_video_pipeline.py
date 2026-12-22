@@ -349,3 +349,30 @@ def test_draft_storyboard_only_says_what_the_paper_says() -> None:
             continue
         for beat in scene.beats:
             assert beat.narration.rstrip(".") in source
+
+
+def test_a_stalled_voice_is_retried_once_then_the_scene_is_silent(tmp_path, monkeypatch):
+    import asyncio
+
+    import edge_tts
+
+    from paper_scalpel.video import narrator
+
+    calls = []
+
+    class Stalled:
+        def __init__(self, **kwargs):
+            calls.append(kwargs)
+
+        async def save(self, path):
+            await asyncio.sleep(30)
+
+    monkeypatch.setattr(edge_tts, "Communicate", Stalled)
+    monkeypatch.setattr(narrator, "EDGE_TIMEOUT_SEC", 0.05)
+    config = narrator.RenderConfig(tts_mode="edge")
+    path, seconds, mode, warning = narrator.NarrationEngine._synthesize_single_clip(
+        "A short sentence.", tmp_path / "clip", config
+    )
+    assert len(calls) == 2
+    assert mode == "silent" and path.exists() and seconds > 0
+    assert "silent" in warning
