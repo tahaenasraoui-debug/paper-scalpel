@@ -1,24 +1,11 @@
 import React from "react";
-import katex from "katex";
-import "katex/dist/katex.min.css";
+import { latexHtml } from "../latex";
 import type { HighlightTarget, VerificationReport } from "../types";
 
 interface MarkdownMathProps {
   content: string;
   verification?: VerificationReport;
   onCitationClick?: (target: HighlightTarget) => void;
-}
-
-function renderLatexHtml(expr: string, displayMode: boolean): string {
-  try {
-    return katex.renderToString(expr.trim(), {
-      displayMode,
-      throwOnError: false,
-      strict: false,
-    });
-  } catch {
-    return expr;
-  }
 }
 
 export function citationTarget(rawCitation: string): HighlightTarget | null {
@@ -66,7 +53,31 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
       return start >= 0 && (at === null || (at >= start && at < start + item.claim.length));
     });
 
+  const unsourced = verification?.unsourced ?? [];
+
+  /** Plain text, with a dotted line under numbers whose sentence or row has no citation. */
+  const plainText = (text: string, at: number, context: string, isRow: boolean, key: string): React.ReactNode => {
+    const here = unsourced.filter((item) => {
+      const start = context.indexOf(item.claim ?? "\0");
+      return start >= 0 && (isRow || (at + text.length > start && at < start + item.claim!.length));
+    });
+    if (here.length === 0) return text;
+    const numbers = [...new Set(here.map((i) => i.citation))].sort((a, b) => b.length - a.length);
+    const re = new RegExp(`(?<![\\w.,-])(${numbers.map((n) => n.replace(/\./g, "\\.")).join("|")})(?![\\d]|[.,]\\d)`);
+    return text.split(re).map((part, i) =>
+      i % 2 ? (
+        <span key={`${key}-${i}`} className="mark-unsourced" title="No citation given, so this was not checked">
+          {part}
+        </span>
+      ) : (
+        part
+      )
+    );
+  };
+
   const renderInline = (text: string, keyPrefix: string, tableRow?: string): React.ReactNode[] => {
+    const plain = (part: string, at: number) =>
+      plainText(part, at, tableRow ?? text, tableRow !== undefined, `${keyPrefix}-pt-${at}`);
     // Tokenize display/inline math ($...$), bold (**...**), code (`...`), and bracket citations ([...])
     const tokenRe =
       /(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|`[^`\n]+`|\*\*[^*\n]+?\*\*|\[[^\]\n]{2,70}\])/g;
@@ -77,11 +88,11 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
     for (const m of text.matchAll(tokenRe)) {
       const mIdx = m.index ?? 0;
       if (mIdx > last) {
-        out.push(text.slice(last, mIdx));
+        out.push(plain(text.slice(last, mIdx), last));
       }
       const tok = m[0];
       if (tok.startsWith("$$") && tok.endsWith("$$")) {
-        const html = renderLatexHtml(tok.slice(2, -2), true);
+        const html = latexHtml(tok.slice(2, -2), true);
         out.push(
           <span
             key={`${keyPrefix}-dm-${idx}`}
@@ -90,7 +101,7 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
           />
         );
       } else if (tok.startsWith("$") && tok.endsWith("$")) {
-        const html = renderLatexHtml(tok.slice(1, -1), false);
+        const html = latexHtml(tok.slice(1, -1), false);
         out.push(
           <span
             key={`${keyPrefix}-im-${idx}`}
@@ -109,13 +120,15 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
       } else if (tok.startsWith("**") && tok.endsWith("**")) {
         out.push(
           <strong key={`${keyPrefix}-bd-${idx}`} className="font-semibold text-ink">
-            {tok.slice(2, -2)}
+            {plain(tok.slice(2, -2), mIdx + 2)}
           </strong>
         );
       } else if (tok.startsWith("[") && tok.endsWith("]")) {
         const inner = tok.slice(1, -1);
         const target = citationTarget(inner);
-        if (target) {
+        if (target && !onCitationClick) {
+          out.push(<span key={`${keyPrefix}-cit-${idx}`}>{tok}</span>);
+        } else if (target) {
           const wrong = problemsAt(inner, tableRow ?? text, tableRow === undefined ? mIdx : null);
           const mark = wrong.some((i) => i.status === "missing") ? "mark-missing" : wrong.length ? "mark-check" : "";
           out.push(
@@ -140,7 +153,7 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
     }
 
     if (last < text.length) {
-      out.push(text.slice(last));
+      out.push(plain(text.slice(last), last));
     }
     return out;
   };
@@ -174,7 +187,7 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
           key={`pre-${i}`}
           className="my-3 p-3 rounded-md bg-canvas border border-border overflow-x-auto font-mono text-xs text-ink"
         >
-          {lang && <div className="text-[10px] uppercase text-muted mb-1">{lang}</div>}
+          {lang && <div className="text-sm text-muted mb-1">{lang}</div>}
           <code>{codeLines.join("\n")}</code>
         </pre>
       );
@@ -206,7 +219,7 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
         <div
           key={`math-${i}`}
           className="my-4 overflow-x-auto"
-          dangerouslySetInnerHTML={{ __html: renderLatexHtml(mathBody, true) }}
+          dangerouslySetInnerHTML={{ __html: latexHtml(mathBody, true) }}
         />
       );
       continue;
@@ -234,7 +247,7 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
             <thead>
               <tr className="border-b-2 border-ink/70">
                 {headers.map((h, hIdx) => (
-                  <th key={hIdx} className="px-3 py-2 font-semibold text-ink whitespace-nowrap">
+                  <th key={hIdx} className="px-2.5 first:pl-0 py-2 font-semibold text-ink align-bottom">
                     {renderInline(h, `th-${i}-${hIdx}`)}
                   </th>
                 ))}
@@ -244,7 +257,7 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
               {dataRows.map((row, rIdx) => (
                 <tr key={rIdx} >
                   {row.map((cell, cIdx) => (
-                    <td key={cIdx} className="px-3 py-2 text-ink/90 align-top">
+                    <td key={cIdx} className="px-2.5 first:pl-0 py-2 text-ink/90 align-top">
                       {renderInline(cell, `td-${i}-${rIdx}-${cIdx}`, rawRows[rIdx])}
                     </td>
                   ))}

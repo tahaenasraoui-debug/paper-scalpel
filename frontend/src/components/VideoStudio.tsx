@@ -1,25 +1,16 @@
 import React, { useEffect, useState } from "react";
-import {
-  Clapperboard,
-  Download,
-  Film,
-  Loader2,
-  Save,
-  Sparkles,
-  Terminal,
-  Wand2,
-} from "lucide-react";
 import { api } from "../api";
 import type {
-  BeatType,
   PaperDetail,
   RenderConfigPayload,
   RenderEvent,
+  SceneVisualSpec,
+  StoryboardScene,
   StylePreset,
   TaskSettings,
   VideoStoryboard,
 } from "../types";
-import { WebManimCanvas } from "./WebManimCanvas";
+import { SlidePlayer } from "./SlidePlayer";
 
 interface VideoStudioProps {
   paper: PaperDetail;
@@ -28,495 +19,451 @@ interface VideoStudioProps {
   onPaperUpdated: () => Promise<void>;
 }
 
-export const VideoStudio: React.FC<VideoStudioProps> = ({
-  paper,
-  settings,
-  manimReady,
-  onPaperUpdated,
-}) => {
-  const [storyboard, setStoryboard] = useState<VideoStoryboard | null>(paper.storyboard);
-  const [activeSceneIdx, setActiveSceneIdx] = useState(0);
-  const [stylePreset, setStylePreset] = useState<StylePreset>(
-    paper.storyboard?.style_preset ?? "arxiv_obsidian"
-  );
-  const [targetDuration, setTargetDuration] = useState(120);
-  const [draftLoading, setDraftLoading] = useState(false);
-  const [savingSb, setSavingSb] = useState(false);
+const field = "mt-1 block w-full px-3 py-2 rounded border border-muted/70 bg-surface text-ink";
+const link = "text-primary hover:underline underline-offset-4 disabled:opacity-50";
+const TONE = { error: "text-danger", warning: "text-warn", success: "text-ink", info: "text-muted" };
 
-  const [quality, setQuality] = useState<"low" | "medium" | "high">("low");
-  const [useLlmCoder, setUseLlmCoder] = useState(true);
+/** A list edited as text, one entry per line. Kept as typed, so Enter and spaces are not swallowed. */
+const Lines: React.FC<{ label: string; value: string[]; onChange: (next: string[]) => void }> = ({
+  label,
+  value,
+  onChange,
+}) => {
+  const [text, setText] = useState(value.join("\n"));
+  return (
+    <label className="block text-muted">
+      {label}
+      <textarea
+        rows={Math.max(3, value.length * 2)}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          onChange(e.target.value.split("\n").map((s) => s.trim()).filter(Boolean));
+        }}
+        className={field}
+      />
+    </label>
+  );
+};
+
+export const VideoStudio: React.FC<VideoStudioProps> = ({ paper, settings, manimReady, onPaperUpdated }) => {
+  const [storyboard, setStoryboard] = useState<VideoStoryboard | null>(paper.storyboard);
+  const [current, setCurrent] = useState(0);
+  const [edited, setEdited] = useState(false);
+  const [minutes, setMinutes] = useState(2);
+  const [writing, setWriting] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const [quality, setQuality] = useState<RenderConfigPayload["quality"]>("low");
+  const [modelAnimations, setModelAnimations] = useState(false);
   const [burnSubtitles, setBurnSubtitles] = useState(false);
-  const [rendering, setRendering] = useState(false);
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [jobStatus, setJobStatus] = useState<string>("");
-  const [renderLogs, setRenderLogs] = useState<RenderEvent[]>([]);
-  const [errorMsg, setErrorMsg] = useState("");
+  const [making, setMaking] = useState(false);
+  const [finishedJob, setFinishedJob] = useState<string | null>(null);
+  const [events, setEvents] = useState<RenderEvent[]>([]);
+  const [error, setError] = useState("");
+
+  const model = settings.useSeparateVideoModel ? settings.videoCoder : settings.analysis;
 
   useEffect(() => {
     setStoryboard(paper.storyboard);
-    setActiveSceneIdx(0);
+    setCurrent(0);
+    setEdited(false);
   }, [paper.paper_id, paper.storyboard]);
 
-  const handleDraftStoryboard = async (useLlm: boolean) => {
-    setDraftLoading(true);
-    setErrorMsg("");
+  const explain = (err: unknown) => setError(err instanceof Error ? err.message : String(err));
+
+  const writeScript = async (useLlm: boolean) => {
+    if (storyboard && !window.confirm("Replace the current script? Any edits you made to it are lost.")) return;
+    setWriting(true);
+    setError("");
     try {
-      const llm = settings.useSeparateVideoModel ? settings.videoCoder : settings.analysis;
-      const sb = await api.generateStoryboard(paper.paper_id, llm, {
-        target_duration_sec: targetDuration,
-        style_preset: stylePreset,
+      const sb = await api.generateStoryboard(paper.paper_id, model, {
+        target_duration_sec: minutes * 60,
+        style_preset: storyboard?.style_preset ?? "light",
         use_llm: useLlm,
       });
       setStoryboard(sb);
-      setActiveSceneIdx(0);
+      setCurrent(0);
+      setEdited(false);
       await onPaperUpdated();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      explain(err);
     } finally {
-      setDraftLoading(false);
+      setWriting(false);
     }
   };
 
-  const handleSaveStoryboard = async (nextSb: VideoStoryboard) => {
-    setSavingSb(true);
+  const save = async () => {
+    if (!storyboard) return;
+    setSaving(true);
+    setError("");
     try {
-      const saved = await api.saveStoryboard(paper.paper_id, nextSb);
-      setStoryboard(saved);
+      setStoryboard(await api.saveStoryboard(paper.paper_id, storyboard));
+      setEdited(false);
+    } catch (err) {
+      explain(err);
     } finally {
-      setSavingSb(false);
+      setSaving(false);
     }
   };
 
-  const handleRenderManim = async () => {
-    if (!storyboard || rendering) return;
-    setErrorMsg("");
-    setRendering(true);
-    setRenderLogs([]);
-    setJobStatus("starting");
-
+  const makeVideo = async () => {
+    if (!storyboard || making) return;
+    setError("");
+    setMaking(true);
+    setEvents([]);
+    setFinishedJob(null);
     try {
-      let activeSb = storyboard;
-      const coderCfg = settings.useSeparateVideoModel ? settings.videoCoder : settings.analysis;
-      if (useLlmCoder && (activeSb.generation_mode ?? "heuristic") === "heuristic") {
-        setRenderLogs([
-          {
-            step: "director",
-            status: "info",
-            progress: 0.02,
-            message: `Upgrading offline draft via AI Director (${coderCfg.model_name})...`,
-          },
-        ]);
-        try {
-          activeSb = await api.generateStoryboard(paper.paper_id, coderCfg, {
-            target_duration_sec: targetDuration,
-            style_preset: stylePreset,
-            use_llm: true,
-          });
-          setStoryboard(activeSb);
-          await onPaperUpdated();
-        } catch (dirErr) {
-          const msg = dirErr instanceof Error ? dirErr.message : String(dirErr);
-          setRenderLogs((prev) => [
-            ...prev,
-            {
-              step: "director",
-              status: "warning",
-              progress: 0.04,
-              message: `AI Director unavailable (${msg}); rendering cleaned offline storyboard.`,
-            },
-          ]);
-        }
-      }
-
-      await api.saveStoryboard(paper.paper_id, activeSb);
-      const visionCfg = settings.useVisionQaModel ? settings.visionQa : null;
-
-      const renderConfig: RenderConfigPayload = {
-        quality,
-        tts_mode: settings.ttsMode,
-        tts_voice: settings.ttsVoice,
-        max_retries: 3,
-        enable_vision_qa: settings.useVisionQaModel,
-        burn_subtitles: burnSubtitles,
-        use_llm_coder: useLlmCoder,
-        tts_base_url: settings.ttsBaseUrl,
-        tts_api_key: settings.ttsApiKey,
-        tts_model: settings.ttsModel,
-      };
-
+      await api.saveStoryboard(paper.paper_id, storyboard);
+      setEdited(false);
       const { job_id } = await api.startVideoRender(paper.paper_id, {
-        coder_llm: useLlmCoder ? coderCfg : null,
-        vision_llm: visionCfg,
-        render_config: renderConfig,
+        coder_llm: modelAnimations ? model : null,
+        vision_llm: settings.useVisionQaModel ? settings.visionQa : null,
+        render_config: {
+          quality,
+          tts_mode: settings.ttsMode,
+          tts_voice: settings.ttsVoice,
+          max_retries: 3,
+          enable_vision_qa: settings.useVisionQaModel,
+          burn_subtitles: burnSubtitles,
+          use_llm_coder: modelAnimations,
+          tts_base_url: settings.ttsBaseUrl,
+          tts_api_key: settings.ttsApiKey,
+          tts_model: settings.ttsModel,
+        },
       });
-      setJobId(job_id);
-      setJobStatus("running");
-
       await api.streamJobEvents(
         job_id,
-        (ev) => setRenderLogs((prev) => [...prev, ev]),
-        (status, err) => {
-          setJobStatus(status);
-          if (err) setErrorMsg(err);
+        (ev) => setEvents((prev) => [...prev, ev]),
+        (status, message) => {
+          if (status === "completed") setFinishedJob(job_id);
+          if (message) setError(message);
         }
       );
     } catch (err) {
-      setJobStatus("failed");
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      explain(err);
     } finally {
-      setRendering(false);
+      setMaking(false);
     }
   };
 
-  const currentScene = storyboard?.scenes[activeSceneIdx];
-
-  const updateCurrentScene = (patch: Partial<typeof currentScene>) => {
-    if (!storyboard || !currentScene) return;
-    const nextScenes = storyboard.scenes.map((s, idx) =>
-      idx === activeSceneIdx ? { ...s, ...patch } : s
-    );
-    setStoryboard({ ...storyboard, scenes: nextScenes });
+  const change = (next: VideoStoryboard) => {
+    setStoryboard(next);
+    setEdited(true);
   };
 
-  return (
-    <div className="flex flex-col h-full overflow-y-auto p-4 space-y-4">
-      {/* Director Action Bar */}
-      <div className="p-3.5 rounded-lg border border-border bg-canvas/70 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={draftLoading}
-            onClick={() => handleDraftStoryboard(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 text-on-primary text-sm font-medium cursor-pointer"
-          >
-            {draftLoading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="w-3.5 h-3.5" />
-            )}
-            <span>Generate Storyboard (BYO AI)</span>
-          </button>
+  const scene = storyboard?.scenes[current];
+  const changeScene = (patch: Partial<StoryboardScene>) =>
+    storyboard &&
+    change({ ...storyboard, scenes: storyboard.scenes.map((s, i) => (i === current ? { ...s, ...patch } : s)) });
+  const changeVisual = (patch: Partial<SceneVisualSpec>) =>
+    scene && changeScene({ visual: { ...scene.visual, ...patch } });
 
-          <button
-            type="button"
-            disabled={draftLoading}
-            onClick={() => handleDraftStoryboard(false)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-border bg-surface hover:border-accent text-sm text-ink cursor-pointer"
-          >
-            <Wand2 className="w-3.5 h-3.5 text-accent" />
-            <span>Instant Offline Draft</span>
-          </button>
+  // The video speaks the beats when a scene has them, so those are what gets edited.
+  const spoken = scene?.beats?.length ? scene.beats.map((b) => b.narration) : [scene?.narration ?? ""];
+  const changeSpoken = (idx: number, text: string) => {
+    if (!scene) return;
+    const parts = spoken.map((t, i) => (i === idx ? text : t));
+    changeScene({
+      narration: parts.join(" "),
+      ...(scene.beats?.length ? { beats: scene.beats.map((b, i) => ({ ...b, narration: parts[i] })) } : {}),
+    });
+  };
+  const emptyLine = storyboard?.scenes.findIndex((s) =>
+    s.beats?.length ? s.beats.some((b) => !b.narration.trim()) : !s.narration.trim()
+  );
+  const incomplete = emptyLine !== undefined && emptyLine >= 0;
 
-          {storyboard && (
-            <span
-              className={`px-2 py-1 rounded border text-sm ${
-                storyboard.generation_mode === "ai"
-                  ? "border-accent/60 bg-accent/10 text-accent"
-                  : "border-border bg-surface text-muted"
-              }`}
+  const lengthPicker = (
+    <label className="text-muted">
+      Length{" "}
+      <select
+        value={minutes}
+        onChange={(e) => setMinutes(Number(e.target.value))}
+        className="ml-1 h-9 px-2 rounded border border-muted/70 bg-surface text-ink"
+      >
+        <option value={1}>About 1 minute</option>
+        <option value={2}>About 2 minutes</option>
+        <option value={4}>About 4 minutes</option>
+      </select>
+    </label>
+  );
+
+  if (!storyboard || !scene)
+    return (
+      <div className="h-full overflow-y-auto">
+        <div className="max-w-[46rem] mx-auto px-5 sm:px-10 py-12">
+          <h2 className="text-2xl font-semibold">Make a video</h2>
+          <p className="mt-2 text-lg text-muted">
+            First you need a script. Take it from the paper’s own sentences, which is instant, or let your model write
+            one. You can edit every scene before making the video.
+          </p>
+          <div className="mt-6">{lengthPicker}</div>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <button
+              type="button"
+              disabled={writing}
+              onClick={() => writeScript(false)}
+              className="h-11 px-5 rounded bg-primary text-on-primary font-semibold disabled:opacity-50"
             >
-              {storyboard.generation_mode === "ai"
-                ? "AI-Directed Storyboard"
-                : storyboard.generation_mode === "demo"
-                ? "Canonical Demo"
-                : "Offline Draft"}
-            </span>
+              Use the paper’s sentences
+            </button>
+            <button
+              type="button"
+              disabled={writing}
+              onClick={() => writeScript(true)}
+              className="h-11 px-5 rounded border border-muted/60 font-semibold disabled:opacity-50 hover:border-ink"
+            >
+              {writing ? "Writing…" : `Write it with ${model.model_name}`}
+            </button>
+          </div>
+          {error && (
+            <p role="alert" className="mt-5 text-danger">
+              {error}
+            </p>
           )}
-        </div>
-
-        <div className="flex items-center gap-2 text-sm">
-          <select
-            aria-label="Video visual preset"
-            value={stylePreset}
-            onChange={(e) => {
-              const p = e.target.value as StylePreset;
-              setStylePreset(p);
-              if (storyboard) setStoryboard({ ...storyboard, style_preset: p });
-            }}
-            className="px-2 py-1 rounded border border-border bg-surface text-sm text-ink"
-          >
-            <option value="arxiv_obsidian">arXiv Obsidian</option>
-            <option value="3b1b_dark">3Blue1Brown Dark</option>
-            <option value="chalkboard">Chalkboard</option>
-            <option value="paper_light">Paper Light</option>
-          </select>
-
-          <select
-            aria-label="Target video duration"
-            value={targetDuration}
-            onChange={(e) => setTargetDuration(Number(e.target.value))}
-            className="px-2 py-1 rounded border border-border bg-surface text-sm text-ink "
-          >
-            <option value={60}>~60s Short</option>
-            <option value={120}>~2m Explainer</option>
-            <option value={240}>~4m Deep Dive</option>
-          </select>
         </div>
       </div>
+    );
 
-      {errorMsg && (
-        <div className="p-3 rounded-md border border-danger/50 bg-danger/10 text-sm text-danger">
-          {errorMsg}
-        </div>
-      )}
+  const latest = events[events.length - 1];
 
-      {!storyboard ? (
-        <div className="p-8 rounded-lg border border-dashed border-border text-center space-y-2 bg-canvas/30">
-          <Clapperboard className="w-7 h-7 text-accent mx-auto" />
-          <p className="text-sm font-medium text-ink">
-            BYO-API Manim Explainer Video Studio
-          </p>
-          <p className="text-sm text-muted max-w-lg mx-auto">
-            Click <strong className="text-ink">Generate Storyboard (BYO AI)</strong> or{" "}
-            <strong className="text-ink">Instant Offline Draft</strong> above to build a
-            citation-grounded storyboard. Preview instantly on the zero-install Web Canvas or
-            render a synced 1080p ManimCE MP4 with TTS narration.
-          </p>
-        </div>
-      ) : (
-        <>
-          {/* Live Dual-Backend Web Canvas Preview */}
-          <WebManimCanvas
-            storyboard={storyboard}
-            activeSceneIndex={activeSceneIdx}
-            onSceneIndexChange={setActiveSceneIdx}
-          />
+  return (
+    <div className="h-full overflow-y-auto lg:overflow-hidden lg:grid lg:grid-cols-[minmax(0,1fr)_27rem]">
+      <div className="lg:h-full lg:overflow-y-auto px-5 sm:px-8 py-7">
+        <div className="max-w-[60rem] mx-auto">
+          <SlidePlayer storyboard={storyboard} sceneIndex={current} onSceneIndexChange={setCurrent} />
 
-          {/* Scene Editor */}
-          {currentScene && (
-            <div className="p-3.5 rounded-lg border border-border bg-canvas/60 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-semibold text-ink">
-                  Scene {activeSceneIdx + 1} / {storyboard.scenes.length} Editor
-                </span>
-                <button
-                  type="button"
-                  disabled={savingSb}
-                  onClick={() => handleSaveStoryboard(storyboard)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-border bg-surface hover:border-accent text-sm text-ink cursor-pointer"
-                >
-                  <Save className="w-3 h-3 text-accent" />
-                  <span>{savingSb ? "Saving..." : "Save Edits"}</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div className="sm:col-span-2">
-                  <label className="block text-sm font-medium text-muted mb-1">Title</label>
-                  <input
-                    type="text"
-                    value={currentScene.title}
-                    onChange={(e) => updateCurrentScene({ title: e.target.value })}
-                    className="w-full px-2.5 py-1.5 rounded border border-border bg-surface text-sm text-ink"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-muted mb-1">Beat</label>
-                  <select
-                    value={currentScene.beat_type}
-                    onChange={(e) => updateCurrentScene({ beat_type: e.target.value as BeatType })}
-                    className="w-full px-2.5 py-1.5 rounded border border-border bg-surface text-sm text-ink"
-                  >
-                    <option value="hook">hook</option>
-                    <option value="architecture">architecture</option>
-                    <option value="equation">equation</option>
-                    <option value="benchmark">benchmark</option>
-                    <option value="ablation">ablation</option>
-                    <option value="verdict">verdict</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-muted mb-1">
-                  Spoken Narration Script
-                </label>
-                <textarea
-                  rows={2}
-                  value={currentScene.narration}
-                  onChange={(e) => updateCurrentScene({ narration: e.target.value })}
-                  className="w-full px-2.5 py-1.5 rounded border border-border bg-surface text-sm text-ink"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-sm font-medium text-muted mb-1">
-                    LaTeX Equations (one per line)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={currentScene.visual.equations.join("\n")}
-                    onChange={(e) =>
-                      updateCurrentScene({
-                        visual: {
-                          ...currentScene.visual,
-                          equations: e.target.value
-                            .split("\n")
-                            .map((s) => s.trim())
-                            .filter(Boolean),
-                        },
-                      })
-                    }
-                    className="w-full px-2.5 py-1.5 rounded border border-border bg-surface text-sm text-ink"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-muted mb-1">
-                    Bullet Points (one per line)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={currentScene.visual.bullet_points.join("\n")}
-                    onChange={(e) =>
-                      updateCurrentScene({
-                        visual: {
-                          ...currentScene.visual,
-                          bullet_points: e.target.value
-                            .split("\n")
-                            .map((s) => s.trim())
-                            .filter(Boolean),
-                        },
-                      })
-                    }
-                    className="w-full px-2.5 py-1.5 rounded border border-border bg-surface text-sm text-ink"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* True ManimCE MP4 Render Studio */}
-          <div className="p-3.5 rounded-lg border border-border bg-canvas/80 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Film className="w-4 h-4 text-accent" />
-                <div>
-                  <h4 className="text-sm font-semibold text-ink">
-                    True ManimCE + FFmpeg Video Renderer
-                  </h4>
-                  <p className="text-sm text-muted">
-                    AI-written scenes run isolated, or fall back to built-in templates
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={rendering || !manimReady}
-                onClick={handleRenderManim}
-                title={manimReady ? "Render MP4 via ManimCE" : "ManimCE or FFmpeg not installed on server"}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 text-on-primary text-sm font-medium cursor-pointer"
-              >
-                {rendering ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Film className="w-3.5 h-3.5" />
-                )}
-                <span>{rendering ? "Rendering..." : "Render MP4 Video"}</span>
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-4 text-sm">
-              <label className="flex items-center gap-1.5 text-muted">
-                <span>Quality:</span>
+          <section className="mt-10 pb-10">
+            <h2 className="text-xl font-semibold">Make the video</h2>
+            {!manimReady && (
+              <p className="mt-2 text-warn">
+                Manim and FFmpeg are needed to make videos, and at least one is missing here. Run{" "}
+                <code className="font-mono text-[0.9em]">scalpel doctor</code> to see which.
+              </p>
+            )}
+            <div className="mt-4 flex flex-wrap items-center gap-x-7 gap-y-3 text-muted">
+              <label>
+                Quality{" "}
                 <select
                   value={quality}
-                  onChange={(e) => setQuality(e.target.value as "low" | "medium" | "high")}
-                  className="px-2 py-1 rounded border border-border bg-surface text-sm text-ink"
+                  onChange={(e) => setQuality(e.target.value as RenderConfigPayload["quality"])}
+                  className="ml-1 h-9 px-2 rounded border border-muted/70 bg-surface text-ink"
                 >
-                  <option value="low">480p Fast Draft</option>
-                  <option value="medium">720p HD</option>
-                  <option value="high">1080p Production</option>
+                  <option value="low">480p, fastest</option>
+                  <option value="medium">720p</option>
+                  <option value="high">1080p, slowest</option>
                 </select>
               </label>
-
-              <label className="flex items-center gap-1.5 text-muted cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={useLlmCoder}
-                  onChange={(e) => setUseLlmCoder(e.target.checked)}
-                  className="accent-primary"
-                />
-                <span>BYO AI Custom Manim Code + Self-Heal</span>
-              </label>
-
-              <label className="flex items-center gap-1.5 text-muted cursor-pointer">
+              <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={burnSubtitles}
                   onChange={(e) => setBurnSubtitles(e.target.checked)}
-                  className="accent-primary"
+                  className="w-4 h-4 accent-primary"
                 />
-                <span>Burn Subtitles</span>
+                Subtitles in the picture
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={modelAnimations}
+                  onChange={(e) => setModelAnimations(e.target.checked)}
+                  className="w-4 h-4 accent-primary"
+                />
+                Let {model.model_name} write the animations
               </label>
             </div>
-
-            {/* Live Render Log Console */}
-            {renderLogs.length > 0 && (
-              <div className="rounded-md border border-border bg-surface p-2.5 space-y-1 max-h-40 overflow-y-auto text-sm">
-                <div className="flex items-center gap-1.5 text-muted mb-1">
-                  <Terminal className="w-3 h-3 text-accent" />
-                  <span>Render Pipeline Log</span>
-                </div>
-                {renderLogs.map((ev, idx) => (
-                  <div
-                    key={idx}
-                    className={
-                      ev.status === "error"
-                        ? "text-danger"
-                        : ev.status === "warning"
-                        ? "text-warn"
-                        : ev.status === "success"
-                        ? "text-accent"
-                        : "text-ink/85"
-                    }
-                  >
-                    [{Math.round(ev.progress * 100)}%] {ev.message}
-                  </div>
-                ))}
-              </div>
+            {modelAnimations && (
+              <p className="mt-3 text-muted">
+                Slower, and the result can look different from the preview. A scene that fails uses the preview’s design.
+              </p>
+            )}
+            <button
+              type="button"
+              disabled={making || !manimReady || incomplete}
+              onClick={makeVideo}
+              className="mt-5 h-11 px-5 rounded bg-primary text-on-primary font-semibold disabled:opacity-50"
+            >
+              {making ? "Making the video…" : "Make video"}
+            </button>
+            {incomplete && (
+              <p className="mt-3 text-muted">Scene {emptyLine + 1} has an empty line of narration. Fill it in first.</p>
             )}
 
-            {/* Completed MP4 Player & Artifacts */}
-            {jobId && jobStatus === "completed" && (
-              <div className="space-y-2.5 pt-1">
+            {error && (
+              <p role="alert" className="mt-5 text-danger">
+                {error}
+              </p>
+            )}
+            {latest && !finishedJob && (
+              <div className="mt-6">
+                {making && (
+                  <div
+                    role="progressbar"
+                    aria-valuenow={Math.round(latest.progress * 100)}
+                    aria-label="Video progress"
+                    className="h-1.5 bg-muted/30"
+                  >
+                    <div className="h-full bg-primary" style={{ width: `${latest.progress * 100}%` }} />
+                  </div>
+                )}
+                <p role="status" className={`mt-2 ${TONE[latest.status]}`}>
+                  {latest.message}
+                </p>
+              </div>
+            )}
+            {finishedJob && (
+              <div className="mt-7">
                 <video
                   controls
-                  src={`/api/jobs/${jobId}/artifact/mp4`}
-                  className="w-full rounded-lg border border-border bg-black aspect-video"
+                  src={`/api/jobs/${finishedJob}/artifact/mp4`}
+                  className="w-full aspect-video bg-white shadow-[0_1px_3px_rgb(0_0_0/.3)]"
                 />
-                <div className="flex flex-wrap gap-2">
-                  <a
-                    href={`/api/jobs/${jobId}/artifact/mp4`}
-                    download
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-border bg-surface hover:border-accent text-sm text-ink"
-                  >
-                    <Download className="w-3.5 h-3.5 text-accent" />
-                    <span>Download MP4</span>
+                <p className="mt-4 flex flex-wrap gap-x-6 gap-y-2">
+                  <a href={`/api/jobs/${finishedJob}/artifact/mp4`} download className={link}>
+                    Download video
                   </a>
-                  <a
-                    href={`/api/jobs/${jobId}/artifact/srt`}
-                    download
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-border bg-surface hover:border-accent text-sm text-ink"
-                  >
-                    <Download className="w-3.5 h-3.5 text-accent" />
-                    <span>Subtitles (.srt)</span>
+                  <a href={`/api/jobs/${finishedJob}/artifact/srt`} download className={link}>
+                    Download subtitles
                   </a>
-                  <a
-                    href={`/api/jobs/${jobId}/artifact/bundle`}
-                    download
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-border bg-surface hover:border-accent text-sm text-ink"
-                  >
-                    <Download className="w-3.5 h-3.5 text-accent" />
-                    <span>Manim Python Bundle (.zip)</span>
+                  <a href={`/api/jobs/${finishedJob}/artifact/bundle`} download className={link}>
+                    Download the animation code
                   </a>
-                </div>
+                </p>
               </div>
             )}
+            {events.length > 1 && (
+              <details className="mt-5 text-muted">
+                <summary className="cursor-pointer">Show every step</summary>
+                <ul className="mt-3 space-y-1 text-sm">
+                  {events.map((ev, i) => (
+                    <li key={i} className={TONE[ev.status]}>
+                      {ev.message}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <section aria-label="Script" className="bg-surface lg:h-full lg:overflow-y-auto px-5 sm:px-8 lg:px-7 py-7">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-xl font-semibold">Script</h2>
+          <button
+            type="button"
+            disabled={!edited || saving || incomplete}
+            onClick={save}
+            className="h-9 px-4 rounded border border-muted/60 font-medium disabled:opacity-50 hover:border-ink"
+          >
+            {saving ? "Saving…" : edited ? "Save changes" : "Saved"}
+          </button>
+        </div>
+        <p className="mt-1 text-muted">
+          {storyboard.generation_mode === "ai"
+            ? "Written by a model and not checked."
+            : "Put together from the paper’s own sentences."}
+        </p>
+
+        <ol className="mt-5 -mx-3">
+          {storyboard.scenes.map((s, i) => (
+            <li key={s.scene_id}>
+              <button
+                type="button"
+                aria-current={i === current}
+                onClick={() => setCurrent(i)}
+                className={`w-full flex gap-3 px-3 py-2 rounded text-left ${
+                  i === current ? "bg-surface-2 font-medium" : "text-muted hover:text-ink"
+                }`}
+              >
+                <span className="w-4 shrink-0 tabular-nums">{i + 1}</span>
+                <span className="flex-1 min-w-0 truncate">{s.title}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+
+        <div key={`${paper.paper_id}-${scene.scene_id}-${storyboard.generation_mode}`} className="mt-6 pt-6 border-t border-border space-y-5">
+          <label className="block text-muted">
+            Title
+            <input
+              type="text"
+              value={scene.title}
+              onChange={(e) => changeScene({ title: e.target.value })}
+              className={field}
+            />
+          </label>
+          <div className="text-muted">
+            Narration
+            {spoken.map((text, i) => (
+              <textarea
+                key={i}
+                aria-label={spoken.length > 1 ? `Narration, part ${i + 1}` : "Narration"}
+                rows={5}
+                value={text}
+                onChange={(e) => changeSpoken(i, e.target.value)}
+                className={`${field} ${i > 0 ? "!mt-2" : ""}`}
+              />
+            ))}
           </div>
-        </>
-      )}
+          {scene.visual.equations.length > 0 && (
+            <Lines
+              label="Equations in LaTeX, one per line"
+              value={scene.visual.equations}
+              onChange={(equations) => changeVisual({ equations })}
+            />
+          )}
+          {scene.visual.concept_split &&
+            (["left", "right"] as const).map((side) => (
+              <Lines
+                key={side}
+                label={`“${scene.visual.concept_split![side].heading}” on the slide, one point per line`}
+                value={scene.visual.concept_split![side].items}
+                onChange={(items) =>
+                  changeVisual({
+                    concept_split: {
+                      ...scene.visual.concept_split!,
+                      [side]: { ...scene.visual.concept_split![side], items },
+                    },
+                  })
+                }
+              />
+            ))}
+          {scene.visual.bullet_points.length > 0 && (
+            <Lines
+              label="Points on the slide, one per line"
+              value={scene.visual.bullet_points}
+              onChange={(bullet_points) => changeVisual({ bullet_points })}
+            />
+          )}
+        </div>
+
+        <div className="mt-8 pt-6 border-t border-border space-y-4">
+          <label className="text-muted block">
+            Slides{" "}
+            <select
+              value={storyboard.style_preset}
+              onChange={(e) => change({ ...storyboard, style_preset: e.target.value as StylePreset })}
+              className="ml-1 h-9 px-2 rounded border border-muted/70 bg-surface text-ink"
+            >
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          <p className="font-medium">Start the script again</p>
+          {lengthPicker}
+          <p className="flex flex-col items-start gap-2">
+            <button type="button" disabled={writing} onClick={() => writeScript(false)} className={link}>
+              From the paper’s sentences
+            </button>
+            <button type="button" disabled={writing} onClick={() => writeScript(true)} className={link}>
+              {writing ? "Writing…" : `With ${model.model_name}`}
+            </button>
+          </p>
+        </div>
+      </section>
     </div>
   );
 };

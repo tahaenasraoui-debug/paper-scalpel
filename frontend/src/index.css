@@ -61,6 +61,9 @@ body,
   text-decoration: underline 1px;
   text-underline-offset: 3px;
 }
+td .mark {
+  white-space: nowrap;
+}
 .mark:hover {
   text-decoration-thickness: 2px;
 }
@@ -71,6 +74,11 @@ body,
 .mark-check {
   color: rgb(var(--check));
   text-decoration: underline wavy 1.5px;
+  text-underline-offset: 4px;
+}
+
+.mark-unsourced {
+  text-decoration: underline dotted 2px rgb(var(--muted));
   text-underline-offset: 4px;
 }
 

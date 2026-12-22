@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 
-StylePreset = Literal["arxiv_obsidian", "3b1b_dark", "chalkboard", "paper_light"]
+_OLD_STYLES = {"paper_light": "light", "arxiv_obsidian": "dark", "3b1b_dark": "dark", "chalkboard": "dark"}
+# Storyboards saved with an older style name still open.
+StylePreset = Annotated[
+    Literal["light", "dark"],
+    BeforeValidator(lambda v: _OLD_STYLES.get(v, v) if isinstance(v, str) else v),
+]
 BeatType = Literal["hook", "architecture", "equation", "benchmark", "ablation", "verdict"]
 VisualKind = Literal[
     "auto",
@@ -119,7 +124,7 @@ class StoryboardScene(BaseModel):
 class VideoStoryboard(BaseModel):
     paper_title: str = Field(..., min_length=1, max_length=240)
     arxiv_id: str | None = None
-    style_preset: StylePreset = "3b1b_dark"
+    style_preset: StylePreset = "light"
     target_duration_sec: int = Field(default=120, ge=30, le=600)
     generation_mode: GenerationMode = "heuristic"
     scenes: list[StoryboardScene] = Field(..., min_length=1, max_length=10)

@@ -240,7 +240,6 @@ export function App() {
               <ScrollytellingView
                 paper={activePaper}
                 settings={settings}
-                manimReady={doctorReady.manim && doctorReady.ffmpeg}
                 onPaperUpdated={refreshActivePaper}
                 onJumpToCitation={handleCitationFromStory}
                 onOpenVideoStudio={() => setViewMode("video")}
@@ -248,7 +247,7 @@ export function App() {
             )}
 
             {viewMode === "teardown" && (
-              <div className="h-full grid grid-rows-2 lg:grid-rows-1 lg:grid-cols-2 min-h-0">
+              <div className="h-full grid grid-rows-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-1 lg:grid-cols-2 min-h-0">
                 <div className="min-h-0 overflow-hidden order-2 lg:order-1">
                   <SourceInspector paper={activePaper} highlightTarget={highlightTarget} />
                 </div>
@@ -264,7 +263,7 @@ export function App() {
             )}
 
             {viewMode === "chat" && (
-              <div className="h-full grid grid-rows-2 lg:grid-rows-1 lg:grid-cols-2 min-h-0">
+              <div className="h-full grid grid-rows-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-1 lg:grid-cols-2 min-h-0">
                 <div className="min-h-0 overflow-hidden order-2 lg:order-1">
                   <SourceInspector paper={activePaper} highlightTarget={highlightTarget} />
                 </div>
@@ -280,28 +279,21 @@ export function App() {
             )}
 
             {viewMode === "video" && (
-              <div className="h-full max-w-6xl mx-auto">
-                <section className="h-full flex flex-col bg-surface overflow-hidden">
-                  <VideoStudio
-                    paper={activePaper}
-                    settings={settings}
-                    manimReady={doctorReady.manim && doctorReady.ffmpeg}
-                    onPaperUpdated={refreshActivePaper}
-                  />
-                </section>
-              </div>
+              <VideoStudio
+                paper={activePaper}
+                settings={settings}
+                manimReady={doctorReady.manim && doctorReady.ffmpeg}
+                onPaperUpdated={refreshActivePaper}
+              />
             )}
 
             {viewMode === "compare" && (
-              <div className="h-full max-w-6xl mx-auto">
-                <section className="h-full flex flex-col bg-surface overflow-hidden">
-                  <CompareView
-                    papers={papers}
-                    activePaperId={activePaper.paper_id}
-                    llmConfig={settings.analysis}
-                  />
-                </section>
-              </div>
+              <CompareView
+                key={activePaper.paper_id}
+                papers={papers}
+                activePaperId={activePaper.paper_id}
+                llmConfig={settings.analysis}
+              />
             )}
           </main>
         )}

@@ -129,7 +129,7 @@ class AcademicPaperParser:
         (
             "Experiments & Benchmarks",
             re.compile(
-                r"^\s*(?:[0-9IVX]+(?:\.[0-9]+)*[\.\s]+)?(?:experiments?(?:\s+and\s+results)?|empirical\s+evaluation|evaluation|results?(?:\s+and\s+discussion|\s+and\s+analysis)?|benchmarks?|ablation\s+stud(?:y|ies)|performance\s+analysis)\b",
+                r"^\s*(?:[0-9IVX]+(?:\.[0-9]+)*[\.\s]+)?(?:experiments?(?:\s+and\s+results)?|empirical\s+(?:evaluation|experiments?|results?|stud(?:y|ies))|evaluation|results?(?:\s+and\s+discussion|\s+and\s+analysis)?|benchmarks?|ablation\s+stud(?:y|ies)|performance\s+analysis)\b",
                 re.IGNORECASE,
             ),
         ),
@@ -166,6 +166,8 @@ class AcademicPaperParser:
     numbered_section_re = re.compile(
         r"^(?:#{1,4}\s*)?(?:(?:[0-9]{1,2}|[IVX]{1,4})(?:\.[0-9]{1,2})*\.?|[A-Z](?:\.[0-9]{1,2})+\.?|[A-Z]\.)\s+[A-Z][A-Za-z0-9\s\-:,/&]{2,80}$"
     )
+
+    _numbered_heading_re = re.compile(r"^#{1,4}\s*(?P<top>\d{1,2}|[A-Z])(?P<sub>(?:\.\d{1,2})+)?\.?\s+\S")
 
     TABLE_CAPTION_RE = re.compile(
         r"(Table\s+\d+[\s\.:\-—]+[^\n]{5,220})",
@@ -632,6 +634,13 @@ class AcademicPaperParser:
             out = re.sub(
                 r"(?:Equations?|Eq\.?)\s*~?\s*\\(?:ref|eqref|autoref|Cref|cref)\{[^}]*\}",
                 "the equation",
+                out,
+            )
+            # \\cref prints its own noun ("Section 4"), so dropping it leaves "In we test".
+            nouns = {"sec": "this section", "app": "the appendix", "fig": "the figure", "tab": "the table", "eq": "the equation"}
+            out = re.sub(
+                r"\\(?:Cref|cref|autoref)\*?\{\s*(sec|app|fig|tab|eq)[a-z]*:[^}]*\}",
+                lambda m: nouns[m.group(1)],
                 out,
             )
             out = re.sub(
@@ -1314,7 +1323,27 @@ class AcademicPaperParser:
         abstract_word_count = 0
         prev_line_blank = False
 
+        chapter: str | None = None  # section of the last numbered top-level heading
+        chapter_number = 0
+
         for idx, (line, detected) in enumerate(zip(lines, classified_lines, strict=True)):
+            numbered = self._numbered_heading_re.match(line.strip().replace("*", ""))
+            if numbered and current_section != "References" and detected != "References":
+                label, is_subsection = numbered.group("top"), bool(numbered.group("sub"))
+                if label.isalpha():
+                    if chapter is not None:
+                        detected = chapter = "Appendix"
+                elif is_subsection:
+                    # "4.6 Model Ablations" belongs with section 4, whatever its title sounds like.
+                    if chapter is not None and int(label) == chapter_number and detected != "Limitations":
+                        detected = chapter
+                elif int(label) > chapter_number:
+                    # A title of the authors' own between the introduction and the experiments
+                    # ("3 Selective State Space Models") is the method.
+                    if detected is None and chapter in ("Introduction", "Related Work"):
+                        detected = "Methodology"
+                    chapter, chapter_number = detected or chapter, int(label)
+
             if detected is not None:
                 current_section = detected
                 if detected != "Abstract":

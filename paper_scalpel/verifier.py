@@ -3,6 +3,7 @@ paper_scalpel/verifier.py
 Checks bracketed citations (`[Sec. 3.2]`, `[Eq. 4]`, `[Table 2]`, `[Fig. 1]`) against the paper:
 1. does the cited section, table, figure or equation exist?
 2. do the numbers in the same sentence or table row appear in the cited source?
+Numbers in a sentence or row with no citation are listed separately as unsourced.
 
 It does not judge whether the cited text supports the claim.
 """
@@ -68,6 +69,24 @@ def claim_numbers(text: str) -> list[str]:
     return out
 
 
+_YEAR_RE = re.compile(r"(?:19\d\d|20[0-3]\d)")
+
+
+def unsourced_numbers(claim: str) -> list[str]:
+    """Numbers in a claim that has no citation, leaving out years and labels like "Table 12"."""
+    if any(_is_citation(g.group(1)) for g in _BRACKET_GROUP_RE.finditer(claim)):
+        return []
+    tokens = claim_numbers(_CIT_PART_RE.sub(" ", claim))
+    return [t for t in dict.fromkeys(tokens) if not _YEAR_RE.fullmatch(t)]
+
+
+def _is_citation(inner: str) -> bool:
+    if _CIT_PART_RE.search(inner):
+        return True
+    named = _NAMED_SECTION_RE.match(inner.strip())
+    return bool(named) and named.group("name").strip().lower() in _SECTION_ALIASES
+
+
 def _source_values(text: str) -> set[float]:
     return {_to_value(tok) for tok in _SOURCE_NUMBER_RE.findall(text)}
 
@@ -107,6 +126,10 @@ class CitationVerifier:
 
         for claim in _claims(markdown):
             report.items.extend(cls._check_numbers(claim, paper, index))
+            report.unsourced.extend(
+                VerificationItem(token, "number", "unsourced", "No citation given", "", claim.strip())
+                for token in unsourced_numbers(claim)
+            )
         return report
 
     @classmethod

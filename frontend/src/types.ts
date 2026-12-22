@@ -1,4 +1,4 @@
-export type StylePreset = "arxiv_obsidian" | "3b1b_dark" | "chalkboard" | "paper_light";
+export type StylePreset = "light" | "dark";
 export type BeatType =
   | "hook"
   | "architecture"
@@ -118,6 +118,8 @@ export interface VerificationReport {
   numbers_found: number;
   missing_data_disclosures: number;
   items: VerificationItem[];
+  /** Numbers in sentences without a citation. Missing in reports saved by older versions. */
+  unsourced?: Array<Pick<VerificationItem, "citation" | "claim">>;
 }
 
 export interface ModuleAnalysisRecord {

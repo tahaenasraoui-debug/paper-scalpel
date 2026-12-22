@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { GitCompare, Loader2 } from "lucide-react";
 import { api } from "../api";
 import type { LLMConfigPayload, PaperSummary } from "../types";
 import { MarkdownMath } from "./MarkdownMath";
@@ -10,109 +9,110 @@ interface CompareViewProps {
   llmConfig: LLMConfigPayload;
 }
 
-export const CompareView: React.FC<CompareViewProps> = ({
-  papers,
-  activePaperId,
-  llmConfig,
-}) => {
-  const [selectedIds, setSelectedIds] = useState<string[]>([activePaperId]);
+const MAX_PAPERS = 4;
+
+export const CompareView: React.FC<CompareViewProps> = ({ papers, activePaperId, llmConfig }) => {
+  const [chosen, setChosen] = useState<string[]>([activePaperId]);
   const [output, setOutput] = useState("");
   const [running, setRunning] = useState(false);
-  const [errorMsg, setErrorMsg] = useState("");
+  const [error, setError] = useState("");
 
-  const toggleId = (id: string) => {
-    setSelectedIds((prev) => {
-      if (prev.includes(id)) return prev.filter((x) => x !== id);
-      if (prev.length >= 4) return prev;
-      return [...prev, id];
-    });
-  };
+  const toggle = (id: string) =>
+    setChosen((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : prev.length < MAX_PAPERS ? [...prev, id] : prev
+    );
 
-  const runCompare = async () => {
-    if (selectedIds.length < 2) return;
+  const compare = async () => {
     setRunning(true);
     setOutput("");
-    setErrorMsg("");
+    setError("");
     try {
-      await api.streamCompare(selectedIds, llmConfig, (ev, data) => {
-        if (ev === "token") {
-          setOutput((prev) => prev + String(data.text || ""));
-        } else if (ev === "error") {
-          setErrorMsg(String(data.message || "Comparison error"));
-        }
+      await api.streamCompare(chosen, llmConfig, (event, data) => {
+        if (event === "token") setOutput((prev) => prev + String(data.text || ""));
+        else if (event === "error") setError(String(data.message || "The comparison stopped early."));
       });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setRunning(false);
     }
   };
 
   return (
-    <div className="flex flex-col h-full p-4 space-y-4 overflow-y-auto">
-      <div className="p-3.5 rounded-lg border border-border bg-canvas/60 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold text-ink">Multi-Paper Diff Mode (2-4 Papers)</h3>
-            <p className="text-sm text-muted">
-              Select 2 to 4 ingested papers to compare mechanism deltas, complexity bounds, and shared benchmarks.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={running || selectedIds.length < 2}
-            onClick={runCompare}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 text-on-primary text-sm font-medium cursor-pointer"
-          >
-            {running ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <GitCompare className="w-3.5 h-3.5" />
-            )}
-            <span>Compare ({selectedIds.length})</span>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto">
-          {papers.map((p) => {
-            const checked = selectedIds.includes(p.paper_id);
-            return (
-              <label
-                key={p.paper_id}
-                className={`flex items-center gap-2 p-2 rounded border text-sm cursor-pointer ${
-                  checked
-                    ? "border-accent bg-primary/10 text-ink"
-                    : "border-border bg-surface text-muted hover:text-ink"
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() => toggleId(p.paper_id)}
-                  className="accent-primary"
-                />
-                <span className="truncate">{p.title}</span>
-              </label>
-            );
-          })}
-        </div>
-      </div>
-
-      {errorMsg && (
-        <div className="p-3 rounded border border-danger/50 bg-danger/10 text-sm text-danger">
-          {errorMsg}
-        </div>
-      )}
-
-      {output ? (
-        <MarkdownMath content={output} />
-      ) : (
-        <div className="p-6 text-center text-sm text-muted border border-dashed border-border rounded-lg">
+    <div className="h-full overflow-y-auto">
+      <div className="max-w-5xl mx-auto px-5 sm:px-8 py-10">
+        <h2 className="text-2xl font-semibold">Compare papers</h2>
+        <p className="mt-2 text-lg text-muted">
           {papers.length < 2
-            ? "Ingest at least 2 papers to run a side-by-side comparative diff."
-            : "Select 2-4 papers above and click Compare."}
-        </div>
-      )}
+            ? "You have one paper so far. Add another with the plus button above, then compare them here."
+            : "Choose two, three or four papers. The model writes how their methods and results differ."}
+        </p>
+
+        {papers.length > 1 && (
+          <>
+            <ul className="mt-8 grid gap-x-6 gap-y-7 grid-cols-2 sm:grid-cols-4 lg:grid-cols-6">
+              {papers.map((p) => {
+                const on = chosen.includes(p.paper_id);
+                return (
+                  <li key={p.paper_id}>
+                    <label
+                      className={`block ${!on && chosen.length === MAX_PAPERS ? "opacity-50" : "cursor-pointer"}`}
+                    >
+                      <span className="relative block">
+                        <img
+                          src={`/api/papers/${p.paper_id}/pages/1?width=420`}
+                          alt=""
+                          loading="lazy"
+                          className={`w-full aspect-[17/22] object-cover object-top bg-white ${
+                            on ? "outline outline-[3px] outline-primary" : "shadow-[0_1px_3px_rgb(0_0_0/.3)]"
+                          }`}
+                        />
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          disabled={!on && chosen.length === MAX_PAPERS}
+                          onChange={() => toggle(p.paper_id)}
+                          className="absolute top-2.5 left-2.5 w-5 h-5 accent-primary"
+                        />
+                      </span>
+                      <span className="mt-2.5 block font-medium leading-snug line-clamp-3">{p.title}</span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+            <button
+              type="button"
+              disabled={running || chosen.length < 2}
+              onClick={compare}
+              className="mt-8 h-11 px-5 rounded bg-primary text-on-primary font-semibold disabled:opacity-50"
+            >
+              {running ? "Writing…" : chosen.length < 2 ? "Choose another paper" : `Compare ${chosen.length} papers`}
+            </button>
+          </>
+        )}
+
+        {error && (
+          <p role="alert" className="mt-6 text-danger">
+            {error}
+          </p>
+        )}
+        {running && !output && (
+          <p role="status" className="mt-6 text-muted">
+            {llmConfig.model_name} is reading the papers. A local model can take a few minutes.
+          </p>
+        )}
+        {output && (
+          <article className="mt-10 bg-surface px-6 sm:px-12 py-8 shadow-[0_1px_2px_rgb(0_0_0/.18)]">
+            <MarkdownMath content={output} />
+            {!running && (
+              <p className="mt-8 pt-5 border-t border-border text-muted">
+                Written by {llmConfig.model_name}. Citations are not checked in comparisons.
+              </p>
+            )}
+          </article>
+        )}
+      </div>
     </div>
   );
 };

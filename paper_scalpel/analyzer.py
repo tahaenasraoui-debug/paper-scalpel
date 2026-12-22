@@ -58,10 +58,10 @@ class AnalysisModule(str, Enum):
 
 
 MODULE_TITLES: dict[AnalysisModule, str] = {
-    AnalysisModule.EXECUTIVE_SUMMARY: "1. Executive Summary & Core Delta",
-    AnalysisModule.TOPICS_AND_MATH: "2. Important Topics, Taxonomy & Math Formulation",
-    AnalysisModule.BENCHMARKS_AND_ABLATIONS: "3. Benchmarks, Ablations & Quantitative Teardown",
-    AnalysisModule.BOTTLENECKS_AND_CRITIQUE: "4. Bottlenecks, Failure Modes & Architectural Critique",
+    AnalysisModule.EXECUTIVE_SUMMARY: "Summary",
+    AnalysisModule.TOPICS_AND_MATH: "Method",
+    AnalysisModule.BENCHMARKS_AND_ABLATIONS: "Results",
+    AnalysisModule.BOTTLENECKS_AND_CRITIQUE: "Weaknesses",
 }
 
 

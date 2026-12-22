@@ -90,7 +90,7 @@ class CompareRequest(BaseModel):
 class StoryboardGenerateRequest(BaseModel):
     llm: LLMConfigPayload = Field(default_factory=LLMConfigPayload)
     target_duration_sec: int = Field(default=120, ge=30, le=600)
-    style_preset: StylePreset = "3b1b_dark"
+    style_preset: StylePreset = "light"
     use_llm: bool = True
 
 

@@ -11,6 +11,7 @@ const MARKS = [
   { cls: "mark", text: "Section 3.2", meaning: "It’s in the paper. Click to see the page." },
   { cls: "mark mark-missing", text: "Section 9.4", meaning: "The paper has no such section." },
   { cls: "mark mark-check", text: "Table 2", meaning: "The number in this sentence isn’t there. Check it yourself." },
+  { cls: "mark-unsourced", text: "91.3", meaning: "The number has no citation, so nothing was checked." },
 ];
 
 export const Home: React.FC<HomeProps> = ({ papers, onSelectPaper, ...handlers }) => (
