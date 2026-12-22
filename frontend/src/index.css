@@ -1,40 +1,42 @@
+@import "@fontsource-variable/schibsted-grotesk";
+@import "@fontsource-variable/stix-two-text";
+@import "@fontsource-variable/stix-two-text/wght-italic.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * A proofreading desk: white pages on cool grey, and one blue pencil for anything you can press.
+ * Red and amber belong to citation checks only (and errors), so a red mark always means a problem.
+ */
 :root,
-[data-theme="dark"] {
-  --bg: #050506;
-  --surface: #0c0c0f;
-  --surface-2: #141418;
-  --border: rgba(255, 255, 255, 0.11);
-  --text: #ececef;
-  --muted: #8e8e98;
-  --primary: #b31b1b;
-  --on-primary: #ffffff;
-  --accent: #ef4444;
-  --warn: #f59e0b;
-  --danger: #f87171;
-  color-scheme: dark;
-}
-
 [data-theme="light"] {
-  --bg: #faf9f7;
-  --surface: #ffffff;
-  --surface-2: #f2f0ec;
-  --border: rgba(17, 17, 19, 0.12);
-  --text: #111113;
-  --muted: #5a5a63;
-  --primary: #b31b1b;
-  --on-primary: #ffffff;
-  --accent: #b31b1b;
-  --warn: #b45309;
-  --danger: #dc2626;
+  --desk: 218 223 228;
+  --surface: 255 255 255;
+  --surface-2: 238 241 244;
+  --border: 196 204 212;
+  --text: 22 27 34;
+  --muted: 84 95 107;
+  --pencil: 24 84 176;
+  --on-pencil: 255 255 255;
+  --check: 146 88 0;
+  --missing: 190 28 38;
   color-scheme: light;
 }
 
-* {
-  box-sizing: border-box;
+[data-theme="dark"] {
+  --desk: 27 32 38;
+  --surface: 38 44 52;
+  --surface-2: 49 57 66;
+  --border: 72 82 94;
+  --text: 233 237 241;
+  --muted: 164 175 187;
+  --pencil: 138 184 255;
+  --on-pencil: 14 27 48;
+  --check: 244 186 88;
+  --missing: 255 143 137;
+  color-scheme: dark;
 }
 
 html,
@@ -42,40 +44,37 @@ body,
 #root {
   height: 100%;
   margin: 0;
-  background-color: var(--bg);
-  color: var(--text);
-  font-family: "Geist", ui-sans-serif, system-ui, sans-serif;
-  -webkit-font-smoothing: antialiased;
+  background-color: rgb(var(--desk));
+  color: rgb(var(--text));
+  font-family: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid rgb(var(--pencil));
   outline-offset: 2px;
 }
 
-@keyframes shardDrift {
-  0%,
-  100% {
-    transform: translate3d(0px, 0px, 0px) rotate(0deg);
-  }
-  50% {
-    transform: translate3d(0px, -10px, 0px) rotate(1.6deg);
-  }
+/* Proofreader's marks on citations */
+.mark {
+  cursor: pointer;
+  color: rgb(var(--pencil));
+  text-decoration: underline 1px;
+  text-underline-offset: 3px;
 }
-
-.shard-float {
-  animation: shardDrift 11s ease-in-out infinite;
+.mark:hover {
+  text-decoration-thickness: 2px;
 }
-
-.shard-float-slow {
-  animation: shardDrift 15s ease-in-out infinite reverse;
+.mark-missing {
+  color: rgb(var(--missing));
+  text-decoration: line-through 2px;
+}
+.mark-check {
+  color: rgb(var(--check));
+  text-decoration: underline wavy 1.5px;
+  text-underline-offset: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shard-float,
-  .shard-float-slow {
-    animation: none !important;
-  }
   *,
   *::before,
   *::after {
@@ -84,23 +83,4 @@ body,
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-}
-
-/* Crisp custom scrollbars */
-::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
-}
-
-::-webkit-scrollbar-track {
-  background: var(--bg);
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(142, 142, 152, 0.28);
-  border-radius: 4px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(142, 142, 152, 0.5);
 }

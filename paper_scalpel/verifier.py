@@ -182,6 +182,6 @@ class CitationVerifier:
             ok = _to_value(token) in values
             reason = f"{token} {'appears' if ok else 'was not found'} in {cited}"
             items.append(
-                VerificationItem(token, "number", "found" if ok else "check", reason, group)
+                VerificationItem(token, "number", "found" if ok else "check", reason, group, claim.strip())
             )
         return items

@@ -53,6 +53,7 @@ class VerificationItem:
     status: str  # "found" | "missing" | "check"
     reason: str = ""
     group: str = ""  # text of the bracket the item came from
+    claim: str = ""  # for numbers: the sentence or table row it was checked in
 
 
 @dataclass

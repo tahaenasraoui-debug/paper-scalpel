@@ -203,3 +203,31 @@ def test_jobs_left_open_by_a_stopped_server_are_marked_failed(tmp_path: Path) ->
     jobs = JobManager(store)
     assert jobs.subscribe("job").get(timeout=1) is None
     assert store.get_render_job("job")["status"] == "failed"  # type: ignore[index]
+
+
+def test_page_images_and_citation_lookup(tmp_path: Path) -> None:
+    doc = fitz.open()
+    page = doc.new_page()
+    lines = ["1 Introduction", "Some text here.", "2 Method", "Table 1: Scores", "2.1 Details", "3 Results", "4 Conclusion"]
+    for i, line in enumerate(lines):
+        page.insert_text((72, 100 + 40 * i), line)
+    client = TestClient(create_app(data_dir=tmp_path / "ws"))
+    pid = client.post(
+        "/api/papers/upload", files={"file": ("p.pdf", doc.tobytes(), "application/pdf")}
+    ).json()["paper_id"]
+
+    # An attachment would download instead of opening in the browser
+    assert client.get(f"/api/papers/{pid}/pdf").headers["content-disposition"].startswith("inline")
+    assert len(client.get(f"/api/papers/{pid}/pages").json()) == 1
+    image = client.get(f"/api/papers/{pid}/pages/1?width=300")
+    assert image.headers["content-type"] == "image/png" and image.content.startswith(b"\x89PNG")
+    assert client.get(f"/api/papers/{pid}/pages/9").status_code == 404
+
+    def locate(kind: str, ref: str) -> dict:
+        return client.get(f"/api/papers/{pid}/locate", params={"kind": kind, "ref": ref}).json()
+
+    section, table = locate("section", "2.1"), locate("table", "1")
+    assert section["page"] == table["page"] == 1
+    assert table["box"][1] < section["box"][1]
+    assert locate("section", "9.4") == {"page": None}
+    assert locate("table", "7") == {"page": None}

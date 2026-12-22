@@ -1,15 +1,5 @@
 import React, { useState } from "react";
-import {
-  BarChart3,
-  Brain,
-  CheckCircle2,
-  CircleDashed,
-  Download,
-  Loader2,
-  Play,
-  Rocket,
-  ShieldAlert,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { api } from "../api";
 import type {
   AnalysisModuleId,
@@ -20,29 +10,63 @@ import type {
   VerificationReport,
 } from "../types";
 import { BenchmarkCharts } from "./BenchmarkCharts";
-import { MarkdownMath } from "./MarkdownMath";
+import { MarkdownMath, citationTarget } from "./MarkdownMath";
 
-const VERDICT_TEXT: Record<VerificationReport["verdict"], string> = {
-  nothing_to_check: "No citations to check",
-  missing_references: "Some cited sources do not exist in this paper",
-  needs_review: "Some items were not found and need checking",
-  all_found: "All references and numbers found",
-};
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-const VerdictIcon: React.FC<{ verdict: VerificationReport["verdict"]; className: string }> = ({
-  verdict,
-  className,
+const problemCount = (v?: VerificationReport) => v?.items.filter((i) => i.status !== "found").length ?? 0;
+
+
+const CitationCheck: React.FC<{ report: VerificationReport; onOpen: (t: HighlightTarget) => void }> = ({
+  report,
+  onOpen,
 }) => {
-  const label = VERDICT_TEXT[verdict];
-  if (verdict === "all_found")
-    return <CheckCircle2 aria-label={label} className={`${className} text-accent`} />;
-  if (verdict === "nothing_to_check")
-    return <CircleDashed aria-label={label} className={`${className} text-muted`} />;
+  if (report.references_total === 0)
+    return (
+      <p className="py-4 text-muted">
+        The model cited no sections, tables or figures here, so nothing could be checked.
+      </p>
+    );
+  const missing = report.items.filter((i) => i.status === "missing");
+  const check = report.items.filter((i) => i.status === "check");
   return (
-    <ShieldAlert
-      aria-label={label}
-      className={`${className} ${verdict === "missing_references" ? "text-danger" : "text-warn"}`}
-    />
+    <section aria-label="Citation check" className="py-5">
+      <p className="text-lg font-semibold">
+        {missing.length > 0
+          ? `${plural(missing.length, "citation points", "citations point")} to something that isn’t in the paper`
+          : check.length > 0
+            ? `${plural(check.length, "item needs", "items need")} checking`
+            : "Every citation checks out"}
+      </p>
+      <p className="mt-1 text-muted">
+        {report.references_found} of {plural(report.references_total, "cited source")} exist
+        {report.numbers_total > 0 &&
+          `, and ${report.numbers_found} of ${plural(report.numbers_total, "number")} appear in the source cited for them`}
+        .
+      </p>
+      {missing.length + check.length > 0 && (
+        <ul className="mt-4 space-y-2.5">
+          {[...missing, ...check].map((item, i) => {
+            const target = citationTarget(item.kind === "number" ? item.group : item.citation);
+            return (
+              <li key={i} className="flex gap-3 items-baseline">
+                <button
+                  type="button"
+                  disabled={!target}
+                  onClick={() => target && onOpen(target)}
+                  className={`font-serif text-[17px] shrink-0 mark ${
+                    item.status === "missing" ? "mark-missing" : "mark-check"
+                  }`}
+                >
+                  {item.citation}
+                </button>
+                <span className="text-muted">{item.reason}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 };
 
@@ -53,11 +77,11 @@ interface TeardownWorkspaceProps {
   onCitationClick: (target: HighlightTarget) => void;
 }
 
-const MODULES: Array<{ id: AnalysisModuleId; short: string; title: string }> = [
-  { id: "executive_summary", short: "1. Executive Delta", title: "Executive Summary & Core Delta" },
-  { id: "topics_and_math", short: "2. Taxonomy & Math", title: "Important Topics, Taxonomy & Math Formulation" },
-  { id: "benchmarks_and_ablations", short: "3. Benchmarks", title: "Benchmarks, Ablations & Quantitative Teardown" },
-  { id: "bottlenecks_and_critique", short: "4. Critique", title: "Bottlenecks, Failure Modes & Architectural Critique" },
+const MODULES: Array<{ id: AnalysisModuleId; title: string; about: string }> = [
+  { id: "executive_summary", title: "Summary", about: "What the paper claims, and what is new in it." },
+  { id: "topics_and_math", title: "Method", about: "How it works, with the key equations explained." },
+  { id: "benchmarks_and_ablations", title: "Results", about: "What was measured, and how it compares." },
+  { id: "bottlenecks_and_critique", title: "Weaknesses", about: "Limits, missing evidence and open questions." },
 ];
 
 export const TeardownWorkspace: React.FC<TeardownWorkspaceProps> = ({
@@ -189,203 +213,148 @@ export const TeardownWorkspace: React.FC<TeardownWorkspaceProps> = ({
   const isRunningAny = runningMods.size > 0;
   const activeMeta = MODULES.find((m) => m.id === activeMod)!;
 
+  const running = runningMods.has(activeMod);
+  const link = "text-primary hover:underline underline-offset-4";
+
   return (
-    <div className="flex flex-col h-full">
-      {/* Top Action Strip */}
-      <div className="px-4 py-2.5 border-b border-border bg-canvas/50 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={isRunningAny}
-            onClick={handleRunAllParallel}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 text-on-primary text-xs font-medium cursor-pointer"
-          >
-            {isRunningAny ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Rocket className="w-3.5 h-3.5" />
-            )}
-            <span>Run All 4 Modules (Parallel)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowCharts((s) => !s)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs transition-colors cursor-pointer ${
-              showCharts
-                ? "border-accent bg-primary/15 text-accent"
-                : "border-border bg-surface text-muted hover:text-ink"
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span>Charts ({paper.benchmarks.length})</span>
-          </button>
-
-          <label className="hidden xl:inline-flex items-center gap-1.5 text-[11px] text-muted cursor-pointer ml-1">
-            <input
-              type="checkbox"
-              checked={hierarchicalMap}
-              onChange={(e) => setHierarchicalMap(e.target.checked)}
-              className="accent-primary"
-            />
-            <span>Map-Reduce Condense</span>
-          </label>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <a
-            href={`/api/papers/${paper.paper_id}/export/md`}
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-border bg-surface text-xs text-ink hover:border-accent/60 ${
-              !hasAnyResult ? "opacity-50 pointer-events-none" : ""
-            }`}
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>.md</span>
-          </a>
-          <a
-            href={`/api/papers/${paper.paper_id}/export/json`}
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-border bg-surface text-xs text-ink hover:border-accent/60 ${
-              !hasAnyResult ? "opacity-50 pointer-events-none" : ""
-            }`}
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>.json</span>
-          </a>
-        </div>
-      </div>
-
-      {/* Module Selector Tabs */}
-      <div className="px-4 pt-2 border-b border-border flex items-center gap-1 overflow-x-auto bg-canvas/20">
-        {MODULES.map((mod) => {
-          const rec = getModuleData(mod.id);
-          const running = runningMods.has(mod.id);
-          const active = activeMod === mod.id && !showCharts;
-          return (
+    <div className="h-full overflow-y-auto">
+      <div className="max-w-[46rem] mx-auto px-5 sm:px-10 py-7">
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-2 -ml-3">
+          {MODULES.map((mod) => {
+            const problems = problemCount(getModuleData(mod.id)?.verification);
+            const active = activeMod === mod.id && !showCharts;
+            return (
+              <button
+                key={mod.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setActiveMod(mod.id);
+                  setShowCharts(false);
+                }}
+                className={`h-9 px-3 rounded inline-flex items-center gap-2 font-medium ${
+                  active ? "bg-surface-2 text-ink" : "text-muted hover:text-ink"
+                }`}
+              >
+                {mod.title}
+                {runningMods.has(mod.id) && <Loader2 aria-label="Writing" className="w-3.5 h-3.5 animate-spin" />}
+                {problems > 0 && (
+                  <span className="text-sm text-danger" title={`${plural(problems, "citation")} to check`}>
+                    {problems}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          {paper.benchmarks.length > 0 && (
             <button
-              key={mod.id}
               type="button"
-              onClick={() => {
-                setActiveMod(mod.id);
-                setShowCharts(false);
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
-                active
-                  ? "border-accent text-accent"
-                  : "border-transparent text-muted hover:text-ink"
+              aria-pressed={showCharts}
+              onClick={() => setShowCharts(true)}
+              className={`h-9 px-3 rounded font-medium ${
+                showCharts ? "bg-surface-2 text-ink" : "text-muted hover:text-ink"
               }`}
             >
-              {running && <Loader2 className="w-3 h-3 animate-spin text-accent" />}
-              <span>{mod.short}</span>
-              {rec?.verification && (
-                <VerdictIcon verdict={rec.verification.verdict} className="w-3 h-3" />
-              )}
+              Charts
             </button>
-          );
-        })}
-      </div>
+          )}
+        </div>
 
-      {/* Main Content */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {errorMsg && (
-          <div className="p-3 rounded-md border border-danger/50 bg-danger/10 text-xs text-danger">
+          <p role="alert" className="mt-5 text-danger">
             {errorMsg}
-          </div>
+          </p>
         )}
 
         {showCharts ? (
-          <BenchmarkCharts charts={paper.benchmarks} />
-        ) : (
+          <div className="mt-6">
+            <BenchmarkCharts charts={paper.benchmarks} />
+          </div>
+        ) : currentRecord?.content || running ? (
           <>
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-ink">{activeMeta.title}</h3>
-              <button
-                type="button"
-                disabled={runningMods.has(activeMod)}
-                onClick={() => handleRunSingle(activeMod)}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md border border-border bg-canvas hover:border-accent text-xs text-ink disabled:opacity-50 cursor-pointer"
-              >
-                {runningMods.has(activeMod) ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" />
-                ) : (
-                  <Play className="w-3.5 h-3.5 text-accent" />
-                )}
-                <span>Run Module</span>
-              </button>
-            </div>
-
-            {currentRecord?.telemetry && Object.keys(currentRecord.telemetry).length > 0 && (
-              <div className="px-3 py-1.5 rounded bg-canvas border border-border font-mono text-[11px] text-muted flex flex-wrap gap-3">
-                <span>Model: {String(currentRecord.telemetry.model || llmConfig.model_name)}</span>
-                <span>·</span>
-                <span>Strategy: {String(currentRecord.telemetry.strategy || "Auto")}</span>
-                {typeof currentRecord.telemetry.context_tokens === "number" && (
-                  <>
-                    <span>·</span>
-                    <span>~{currentRecord.telemetry.context_tokens.toLocaleString()} input tok</span>
-                  </>
-                )}
+            {currentRecord?.verification && !running && (
+              <div className="mt-5 border-y border-border">
+                <CitationCheck report={currentRecord.verification} onOpen={onCitationClick} />
               </div>
             )}
-
-            {currentRecord?.verification && (
-              <div className="px-3 py-2 rounded-md border border-border bg-canvas/80 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2">
-                  <VerdictIcon
-                    verdict={currentRecord.verification.verdict}
-                    className="w-4 h-4 shrink-0"
-                  />
-                  <span className="font-medium text-ink">
-                    {VERDICT_TEXT[currentRecord.verification.verdict]}
-                  </span>
-                  {currentRecord.verification.references_total > 0 && (
-                    <span className="font-mono text-[11px] text-muted">
-                      {currentRecord.verification.references_found}/
-                      {currentRecord.verification.references_total} references exist
-                      {currentRecord.verification.numbers_total > 0 &&
-                        ` · ${currentRecord.verification.numbers_found}/${currentRecord.verification.numbers_total} numbers found in the cited source`}
-                    </span>
-                  )}
-                </div>
-                <span className="font-mono text-[11px] text-muted">
-                  Missing-data flags: {currentRecord.verification.missing_data_disclosures}
-                </span>
-              </div>
+            {running && (
+              <p role="status" className="mt-6 text-muted">
+                {currentRecord?.content
+                  ? "Writing. Citations are checked when it finishes."
+                  : `${llmConfig.model_name} is reading the paper. A local model can take a few minutes.`}
+              </p>
             )}
-
-            {currentRecord?.reasoning && (
-              <details className="rounded-md border border-border bg-canvas/50 p-3">
-                <summary className="text-xs font-medium text-muted cursor-pointer flex items-center gap-1.5">
-                  <Brain className="w-3.5 h-3.5 text-accent" />
-                  <span>Model Reasoning Trace</span>
-                </summary>
-                <pre className="mt-2 whitespace-pre-wrap font-mono text-[11px] text-muted max-h-60 overflow-y-auto">
-                  {currentRecord.reasoning}
-                </pre>
-              </details>
-            )}
-
-            {currentRecord?.content ? (
+            <article className="mt-6">
               <MarkdownMath
-                content={currentRecord.content}
-                verification={currentRecord.verification}
+                content={currentRecord?.content ?? ""}
+                verification={currentRecord?.verification}
                 onCitationClick={onCitationClick}
               />
-            ) : (
-              <div className="p-8 rounded-lg border border-dashed border-border text-center space-y-2 bg-canvas/30">
-                <p className="text-xs text-muted">
-                  Click <strong className="text-ink">Run Module</strong> or{" "}
-                  <strong className="text-ink">Run All 4 Modules</strong> above to stream a
-                  citation-audited technical teardown.
+            </article>
+            {!running && (
+              <footer className="mt-10 pt-5 border-t border-border text-muted space-y-3">
+                <p>
+                  Written by {String(currentRecord?.telemetry?.model || llmConfig.model_name)}. The check
+                  covers citations and numbers, not whether the reasoning is right.
                 </p>
-                <p className="text-[11px] text-muted">
-                  Click any bracketed citation badge like{" "}
-                  <span className="font-mono text-accent">[Sec. 3.2]</span> or{" "}
-                  <span className="font-mono text-accent">[Table 1]</span> to highlight the
-                  source artifact on the left.
+                <p className="flex flex-wrap gap-x-5 gap-y-2">
+                  <button type="button" onClick={() => handleRunSingle(activeMod)} className={link}>
+                    Write it again
+                  </button>
+                  {hasAnyResult && (
+                    <>
+                      <a href={`/api/papers/${paper.paper_id}/export/md`} className={link}>
+                        Download as Markdown
+                      </a>
+                      <a href={`/api/papers/${paper.paper_id}/export/json`} className={link}>
+                        Download as JSON
+                      </a>
+                    </>
+                  )}
                 </p>
-              </div>
+                {currentRecord?.reasoning && (
+                  <details>
+                    <summary className="cursor-pointer">Show the model’s reasoning</summary>
+                    <pre className="mt-3 whitespace-pre-wrap font-sans text-sm max-h-72 overflow-y-auto">
+                      {currentRecord.reasoning}
+                    </pre>
+                  </details>
+                )}
+              </footer>
             )}
           </>
+        ) : (
+          <div className="mt-10">
+            <h2 className="text-2xl font-semibold">{activeMeta.title}</h2>
+            <p className="mt-2 text-lg text-muted">{activeMeta.about}</p>
+            <div className="mt-7 flex flex-wrap gap-3">
+              <button
+                type="button"
+                disabled={isRunningAny}
+                onClick={() => handleRunSingle(activeMod)}
+                className="h-11 px-5 rounded bg-primary text-on-primary font-semibold disabled:opacity-50"
+              >
+                Write this part
+              </button>
+              <button
+                type="button"
+                disabled={isRunningAny}
+                onClick={handleRunAllParallel}
+                className="h-11 px-5 rounded border border-muted/60 font-semibold disabled:opacity-50 hover:border-ink"
+              >
+                Write all four
+              </button>
+            </div>
+            <label className="mt-5 flex items-center gap-2.5 text-muted cursor-pointer w-fit">
+              <input
+                type="checkbox"
+                checked={hierarchicalMap}
+                onChange={(e) => setHierarchicalMap(e.target.checked)}
+                className="w-4 h-4 accent-primary"
+              />
+              Shorten the paper first, for models with a small context
+            </label>
+          </div>
         )}
       </div>
     </div>

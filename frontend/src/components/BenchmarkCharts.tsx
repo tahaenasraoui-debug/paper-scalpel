@@ -22,7 +22,7 @@ export const BenchmarkCharts: React.FC<BenchmarkChartsProps> = ({ charts }) => {
 
   if (!charts.length) {
     return (
-      <div className="p-6 text-center text-xs text-muted border border-border rounded-md bg-canvas/50">
+      <div className="p-6 text-center text-sm text-muted border border-border rounded-md bg-canvas/50">
         No numeric benchmark tables could be plotted automatically for this paper.
       </div>
     );
@@ -34,8 +34,8 @@ export const BenchmarkCharts: React.FC<BenchmarkChartsProps> = ({ charts }) => {
     <div className="space-y-3 p-4 rounded-lg border border-border bg-canvas/60">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-xs font-semibold text-ink">{chart.caption}</h3>
-          <p className="font-mono text-[10px] text-muted">
+          <h3 className="text-sm font-semibold text-ink">{chart.caption}</h3>
+          <p className="text-sm text-muted">
             {chart.table_id} · Page {chart.page_number || "N/A"} · {chart.metric_columns.length} numeric metrics
           </p>
         </div>
@@ -43,7 +43,7 @@ export const BenchmarkCharts: React.FC<BenchmarkChartsProps> = ({ charts }) => {
           <select
             value={selectedIdx}
             onChange={(e) => setSelectedIdx(Number(e.target.value))}
-            className="px-2.5 py-1 rounded border border-border bg-surface text-xs text-ink"
+            className="px-2.5 py-1 rounded border border-border bg-surface text-sm text-ink"
           >
             {charts.map((c, idx) => (
               <option key={c.table_id} value={idx}>

@@ -1,24 +1,27 @@
+const token = (name) => `rgb(var(--${name}) / <alpha-value>)`;
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       fontFamily: {
-        sans: ['"Geist"', "ui-sans-serif", "system-ui", "sans-serif"],
-        mono: ['"Geist Mono"', "ui-monospace", "SFMono-Regular", "monospace"],
+        sans: ['"Schibsted Grotesk Variable"', "ui-sans-serif", "system-ui", "sans-serif"],
+        serif: ['"STIX Two Text Variable"', "Georgia", "serif"],
+        mono: ["ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
       },
       colors: {
-        canvas: "var(--bg)",
-        surface: "var(--surface)",
-        "surface-2": "var(--surface-2)",
-        border: "var(--border)",
-        ink: "var(--text)",
-        muted: "var(--muted)",
-        primary: "var(--primary)",
-        "on-primary": "var(--on-primary)",
-        accent: "var(--accent)",
-        warn: "var(--warn)",
-        danger: "var(--danger)",
+        canvas: token("desk"),
+        surface: token("surface"),
+        "surface-2": token("surface-2"),
+        border: token("border"),
+        ink: token("text"),
+        muted: token("muted"),
+        primary: token("pencil"),
+        "on-primary": token("on-pencil"),
+        accent: token("pencil"),
+        warn: token("check"),
+        danger: token("missing"),
       },
     },
   },

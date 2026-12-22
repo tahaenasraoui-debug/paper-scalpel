@@ -19,7 +19,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -38,6 +38,7 @@ from paper_scalpel.llm_engine import (
     ProviderMode,
 )
 from paper_scalpel.models import ParsedPaper
+from paper_scalpel.page_view import locate_source, page_sizes, render_page
 from paper_scalpel.parser import AcademicPaperParser, estimate_tokens
 from paper_scalpel.storage import WorkspaceStore
 from paper_scalpel.verifier import CitationVerifier
@@ -415,16 +416,41 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Paper not found.")
         return {"deleted": True}
 
-    @app.get("/api/papers/{paper_id}/pdf")
-    def get_paper_pdf(paper_id: str) -> FileResponse:
+    def _pdf_path(paper_id: str) -> Path:
         record = store.get_paper(paper_id)
         if record is None:
             raise HTTPException(status_code=404, detail="Paper not found.")
-        _, meta = record
-        pdf_path = Path(str(meta.get("pdf_path") or ""))
-        if not pdf_path.exists():
+        pdf_path = Path(str(record[1].get("pdf_path") or ""))
+        if not pdf_path.is_file():
             raise HTTPException(status_code=404, detail="Original PDF not cached for this paper.")
-        return FileResponse(pdf_path, media_type="application/pdf", filename=f"{paper_id}.pdf")
+        return pdf_path
+
+    @app.get("/api/papers/{paper_id}/pdf")
+    def get_paper_pdf(paper_id: str) -> FileResponse:
+        return FileResponse(
+            _pdf_path(paper_id),
+            media_type="application/pdf",
+            filename=f"{paper_id}.pdf",
+            content_disposition_type="inline",
+        )
+
+    @app.get("/api/papers/{paper_id}/pages")
+    def get_page_sizes(paper_id: str) -> list[dict[str, float]]:
+        return page_sizes(_pdf_path(paper_id))
+
+    @app.get("/api/papers/{paper_id}/pages/{page_number}")
+    def get_page_image(
+        paper_id: str, page_number: int, width: Annotated[int, Query(ge=100, le=2000)] = 1200
+    ) -> Response:
+        image = render_page(_pdf_path(paper_id), page_number, width)
+        if image is None:
+            raise HTTPException(status_code=404, detail="No such page.")
+        return Response(image, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.get("/api/papers/{paper_id}/locate")
+    def locate_in_pdf(paper_id: str, kind: str, ref: str) -> dict[str, object]:
+        found = locate_source(_pdf_path(paper_id), kind, ref[:80])
+        return found or {"page": None}
 
     @app.get("/api/papers/{paper_id}/benchmarks")
     def get_benchmarks(paper_id: str) -> list[dict[str, object]]:

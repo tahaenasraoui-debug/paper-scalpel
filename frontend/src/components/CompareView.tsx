@@ -53,8 +53,8 @@ export const CompareView: React.FC<CompareViewProps> = ({
       <div className="p-3.5 rounded-lg border border-border bg-canvas/60 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h3 className="text-xs font-semibold text-ink">Multi-Paper Diff Mode (2-4 Papers)</h3>
-            <p className="text-[11px] text-muted">
+            <h3 className="text-sm font-semibold text-ink">Multi-Paper Diff Mode (2-4 Papers)</h3>
+            <p className="text-sm text-muted">
               Select 2 to 4 ingested papers to compare mechanism deltas, complexity bounds, and shared benchmarks.
             </p>
           </div>
@@ -62,7 +62,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
             type="button"
             disabled={running || selectedIds.length < 2}
             onClick={runCompare}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 text-on-primary text-xs font-medium cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 text-on-primary text-sm font-medium cursor-pointer"
           >
             {running ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -79,7 +79,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
             return (
               <label
                 key={p.paper_id}
-                className={`flex items-center gap-2 p-2 rounded border text-xs cursor-pointer ${
+                className={`flex items-center gap-2 p-2 rounded border text-sm cursor-pointer ${
                   checked
                     ? "border-accent bg-primary/10 text-ink"
                     : "border-border bg-surface text-muted hover:text-ink"
@@ -99,7 +99,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
       </div>
 
       {errorMsg && (
-        <div className="p-3 rounded border border-danger/50 bg-danger/10 text-xs text-danger">
+        <div className="p-3 rounded border border-danger/50 bg-danger/10 text-sm text-danger">
           {errorMsg}
         </div>
       )}
@@ -107,7 +107,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
       {output ? (
         <MarkdownMath content={output} />
       ) : (
-        <div className="p-6 text-center text-xs text-muted border border-dashed border-border rounded-lg">
+        <div className="p-6 text-center text-sm text-muted border border-dashed border-border rounded-lg">
           {papers.length < 2
             ? "Ingest at least 2 papers to run a side-by-side comparative diff."
             : "Select 2-4 papers above and click Compare."}
