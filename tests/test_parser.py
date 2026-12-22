@@ -238,3 +238,17 @@ def test_tables_markdown_and_validation() -> None:
     assert "Table-1 | Page 2" in digest
     assert "Table 1: Main Benchmark" in digest
     assert "75.8" in digest
+
+
+def test_hyphens_in_table_cells_are_not_html_escaped() -> None:
+    doc = fitz.open()
+    page = doc.new_page()
+    rows = [["Model", "Accuracy"], ["Pythia-160M", "32.21"], ["Mamba-130M", "44.72"]]
+    for r, row in enumerate(rows):
+        for c, cell in enumerate(row):
+            box = fitz.Rect(72 + 150 * c, 100 + 24 * r, 222 + 150 * c, 124 + 24 * r)
+            page.draw_rect(box)
+            page.insert_text((box.x0 + 5, box.y1 - 8), cell)
+    paper = AcademicPaperParser().parse_pdf(doc.tobytes())
+    assert "Pythia-160M" in paper.tables[0].markdown
+    assert "&#" not in paper.get_tables_markdown() + paper.raw_markdown
