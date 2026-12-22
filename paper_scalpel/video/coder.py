@@ -286,7 +286,7 @@ class ManimSceneCoder:
                         status="info",
                         scene_id=scene.scene_id,
                         progress=base_progress,
-                        message=f"Rendering {scene.scene_id} ({class_name}) attempt {attempts}/{max_attempts}...",
+                        message=f"Drawing “{scene.title}”" + (f", try {attempts} of {max_attempts}." if max_attempts > 1 else "."),
                     )
                 )
 

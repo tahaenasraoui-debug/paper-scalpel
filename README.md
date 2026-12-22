@@ -1,124 +1,120 @@
-# Paper Scalpel 2.0
+# Paper Scalpel
 
 [![CI](https://github.com/tahaenasraoui-debug/paper-scalpel/actions/workflows/ci.yml/badge.svg)](https://github.com/tahaenasraoui-debug/paper-scalpel/actions/workflows/ci.yml)
-![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)
-![FastAPI + React](https://img.shields.io/badge/Studio-FastAPI%20%2B%20React-0A8662.svg)
-![ManimCE 0.19](https://img.shields.io/badge/Video-ManimCE%20%2B%20Web%20Canvas-30B88B.svg)
-![Local AI](https://img.shields.io/badge/Local%20AI-Ollama%20%7C%20llama.cpp-orange.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Local-first academic paper dissection and BYO-API animated explainer studio. Ingest any PDF or arXiv ID (with lossless `.tar.gz` LaTeX source extraction), run a citation-verified 4-module systems teardown + BM25 Q&A + multi-paper comparison, and generate narrated 3Blue1Brown-style **ManimCE** explainer videos (plus zero-install browser canvas previews) using your own local or cloud AI API.
+Paper Scalpel uses a language model to analyse research papers, then checks the model's citations against the paper itself. It works with local models (Ollama, llama.cpp) or your own cloud API key.
 
-## What's New in 2.0
+![Paper Scalpel analysing the Mamba paper](docs/assets/analysis.png)
 
-### 1. Lossless Ingestion & Extraction (`paper_scalpel/ingest.py`, `paper_scalpel/parser.py`)
-- **arXiv ID / URL Fetcher:** Fetches Atom metadata, downloads the PDF for split-pane reading, and extracts `.tar.gz`/`.gz` e-print LaTeX sources (with path-traversal, symlink, and SSRF protections) to recover exact equations and section trees losslessly.
-- **Spatial Table & Figure Extraction:** Matches `page.find_tables()` bounding boxes to the closest `Table \d+` caption block, resolves Pass-2 Markdown table page numbers, falls back cleanly for borderless `booktabs` layouts, and extracts embedded figures + display equations.
+*A real run on [Mamba](https://arxiv.org/abs/2312.00752) with `qwen2.5:7b` on a 3 GB GPU, shown as it came out. Paper by Gu and Dao, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).*
 
-### 2. Verified Analysis, BM25 RAG & Multi-Paper Diff (`analyzer.py`, `verifier.py`, `retrieval.py`, `compare.py`)
-- **Deterministic Citation Verifier (`CitationVerifier`):** Audits `[Sec. X]`, `[Eq. Y]`, `[Table Z]`, and `[Fig. N]` tags against parsed artifacts and counts explicit `"Not reported in paper"` disclosures to compute a faithfulness audit score.
-- **Chunk-Level BM25 Retrieval:** Indexes paragraph, equation, and table chunks via `rank-bm25` for grounded paper Q&A with page/section source chips.
-- **Hierarchical Map-Reduce & Multi-Paper Diff:** Optional section condenser for constrained local contexts, plus side-by-side comparison across 2–4 ingested papers.
-- **Per-Task BYO AI Routing (`llm_engine.py`):** Supports Ollama, `llama.cpp`, OpenAI, Anthropic, Google Gemini, Moonshot/Kimi, DeepSeek, OpenRouter, Groq, xAI, and custom OpenAI-compatible endpoints with separate model overrides for Analysis, Manim Coding, Vision QA, and TTS.
+## Why check citations?
 
-### 3. Dual-Backend Manim Explainer Video Studio (`paper_scalpel/video/`)
-One grounded JSON **`VideoStoryboard` IR** drives both renderers:
-- **Zero-Install Web Canvas Player (`WebManimCanvas`):** Instant interactive 16:9 stage in the browser (KaTeX equations, animated architecture flows, benchmark bars, timeline scrubber, optional Web Speech preview, and client-side WebM export).
-- **Sandboxed ManimCE + FFmpeg Pipeline (`ManimSceneCoder` + `VideoPipeline`):**
-  1. **Storyboard Director:** Drafts 4–7 grounded scenes from paper equations, tables, and sections (BYO LLM or instant heuristic fallback).
-  2. **Audio-First TTS (`narrator.py`):** Generates narration clips via free `edge-tts`, BYO OpenAI `/v1/audio/speech`, or silent pacing before rendering, probing exact clip durations via `ffprobe` and generating `.srt` subtitles.
-  3. **`ScalpelScene` Component Kit (`scene_kit.py`):** Layout-safe ManimCE base class preventing overlapping boxes, clipped 16:9 text, and fragile `MathTex` crashes.
-  4. **AST Security Gate & Stripped Subprocess (`sandbox.py`):** Rejects forbidden imports/builtins/dunder escapes via `ast.walk` and runs Manim in a stripped environment that never inherits API keys or user `$HOME` secrets.
-  5. **Self-Healing Repair Loop & Optional Vision QA (`coder.py`):** Automatically patches Manim/LaTeX traceback errors (up to 3 retries) and optionally inspects 3 keyframes via a vision-capable BYO model before falling back to verified `ScalpelScene` templates.
-  6. **FFmpeg Mastering (`composer.py`):** Muxes video + audio (`tpad` cloning when needed), normalizes H.264/AAC, burns optional subtitles, and exports an editable Manim Python project `.zip`.
+Models asked to cite a paper will also cite sections and tables that do not exist. Paper Scalpel reads the real section, table, figure and equation numbers from the PDF, then checks three things:
 
-## System Architecture
+1. **Does the cited source exist?** `[Sec. 3.7]` in a paper that stops at 3.6 turns red.
+2. **Is the number there?** If a sentence says "78.5% [Table 2]", 78.5 should appear with Table 2. If not, it turns amber: check it yourself, because rounded or calculated numbers can still be right.
+3. **Is there a source at all?** Numbers with no citation get a dotted underline, because there was nothing to check them against.
 
-```text
-   PDF Upload / arXiv ID ──▶ [ingest.py + parser.py] (LaTeX e-print + PDF layout/tables/figures)
-                                       │
-                                       ▼
-                        [WorkspaceStore (SQLite + PDFs)]
-                          │            │              │
-                          ▼            ▼              ▼
-                  [PaperAnalyzer] [BM25Retriever] [StoryboardDirector]
-                  (4 Modules SSE) (Chunk Q&A)     (Grounded JSON IR)
-                          │                           │
-                          ▼                ┌──────────┴──────────┐
-                  [CitationVerifier]       ▼                     ▼
-                  (Audit Badges)    [WebManimCanvas]    [ManimCE AST Sandbox]
-                                    (Instant Preview     ├─ Audio-First TTS
-                                     + Browser WebM)     ├─ Self-Heal + Vision QA
-                                                         └─ FFmpeg 1080p MP4 + ZIP
-                                       │
-                                       ▼
-                 [FastAPI Server + Studio 2.0 React Workbench (`scalpel serve`)]
-```
+### How well does it work?
+
+Measured on eight arXiv papers with planted errors:
+
+| Papers | Fake references caught | Real references wrongly flagged | Altered numbers caught | True numbers wrongly flagged |
+| :-- | :-- | :-- | :-- | :-- |
+| 5 used while building it | 100% (388/388) | 0% (0/320) | 92.7% (76/82) | 0% (0/42) |
+| 3 it had never seen | 100% (176/176) | 1.8% (2/113) | 100% (32/32) | 12.5% (2/16) |
+
+Run it yourself with `python eval/citation_eval.py`. The papers, labels and planted errors are in [`eval/`](eval/).
+
+**What it does not do:**
+
+- It does not judge whether the cited text supports the claim, only that the source and the number are there.
+- Numbers without a citation are marked but not checked. Single digits are skipped.
+- Table and figure numbers are matched against the whole page, so a wrong number can match something nearby.
+- It needs a PDF with a text layer. If it cannot read a paper's section numbers, it says so.
 
 ## Quickstart
 
-### Option A: Local Setup with `uv` (Recommended)
-
-> **Python Version Note:** Manim Community (`pycairo` / `manimpango`) wheels target Python `3.10–3.13`. If your system default is Python 3.14, create an isolated Python 3.12 virtualenv with `uv`. System dependencies for local Manim rendering: `ffmpeg`, `pdflatex`, `dvisvgm`, `cairo`, and `pango`.
+You need Python 3.10 to 3.13, Node 22 and [uv](https://docs.astral.sh/uv/). Rendering videos also needs `ffmpeg`, LaTeX with `dvisvgm`, Cairo and Pango.
 
 ```bash
 git clone https://github.com/tahaenasraoui-debug/paper-scalpel.git
 cd paper-scalpel
-
-# 1. Create isolated Python 3.12 environment and install all extras
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e ".[all,dev]"
-
-# 2. Build the Studio 2.0 React/Vite frontend (outputs into paper_scalpel/static/)
-cd frontend && npm ci && npm run build && cd ..
-
-# 3. Verify toolchain and launch Studio 2.0
-.venv/bin/scalpel doctor
-.venv/bin/scalpel serve
+(cd frontend && npm ci && npm run build)
+.venv/bin/scalpel doctor   # shows what is installed and what is missing
+.venv/bin/scalpel serve    # http://127.0.0.1:8000
 ```
 
-Open `http://127.0.0.1:8000` in your browser. Configure your local Ollama/llama.cpp server or Cloud API keys inside the **Settings** modal (API keys stay in browser `localStorage` and are never stored in SQLite).
+Choose a model in **Settings**, then add a PDF or an arXiv ID.
 
-### Option B: One-Command Docker (Includes TeXLive, Cairo, Pango, FFmpeg & ManimCE)
+Or use Docker, which includes the video tools:
 
 ```bash
 docker compose up --build
 ```
 
-Studio 2.0 launches on `http://localhost:8000` with persistent storage mounted at `scalpel_data`.
-
-## CLI Reference (`scalpel`)
+### Command line
 
 ```bash
-# Inspect Python, Manim, LaTeX, FFmpeg, Edge-TTS, and frontend build status
-scalpel doctor
-
-# Launch Studio 2.0 FastAPI + React workbench
-scalpel serve --host 127.0.0.1 --port 8000
-
-# Run verified 4-module teardown from arXiv ID or PDF
-scalpel analyze 1706.03762 --provider openai --model gpt-4o --out attention.md --json attention.json
-
-# Generate a narrated Manim explainer MP4 from a paper or built-in Attention demo
-scalpel video 1706.03762 --quality medium --tts edge --out attention_explainer.mp4
-scalpel video --demo-attention --quality low --tts silent --out demo.mp4
-
-# Compare 2-4 papers side-by-side
-scalpel compare 1706.03762 2205.14135 --provider ollama --out diff.md
+scalpel analyze 2312.00752 --model qwen2.5:7b --out mamba.md
+scalpel analyze paper.pdf --provider openai --model gpt-4o
+scalpel compare 1706.03762 2312.00752 --out diff.md
+scalpel video 2312.00752 --no-llm --tts silent --out mamba.mp4
 ```
 
-## Contributing & Verification
+## What else it does
 
-Run all automated checks before opening a pull request:
+- **Four-part analysis:** summary, method and maths, benchmarks, and weaknesses.
+- **A walkthrough** of the paper in five short scenes, next to its slides.
+- **Questions about a paper**, answered from the most relevant passages with links to the source.
+- **Side-by-side comparison** of two to four papers.
+- **Explainer videos** made with [Manim](https://www.manim.community/), with narration and subtitles. Without a model, a video uses only the paper's own text, equations and table values.
+
+![Two scenes from the generated Mamba video](docs/assets/video.gif)
+
+*Two scenes from a video of the Mamba paper made without a model, shortened and sped up.*
+
+## Security
+
+- **AI-written video code runs in isolation.** It uses [bubblewrap](https://github.com/containers/bubblewrap): no network, no access to your files, and only a temporary folder to write to. Without bubblewrap (macOS, Windows, Docker), videos use the built-in templates instead.
+- **Keys in `.env` only go to that provider's official address.** For a custom address, type the key in. Keys typed in Settings stay in your browser and are sent with each request; they are never saved on the server.
+- **The server has no login.** It listens on your computer only, and so does the Docker setup. Do not expose it to a network.
+
+## How it fits together
+
+```text
+PDF or arXiv ID
+      │
+      ▼
+ingest.py, parser.py ──▶ storage.py (SQLite)
+                              │
+        ┌─────────────────────┼─────────────────────┐
+        ▼                     ▼                     ▼
+   analyzer.py           retrieval.py          video/ (storyboard,
+   (four modules)        (BM25 search)         narration, Manim)
+        │                     │
+        └──────────┬──────────┘
+                   ▼
+   verifier.py + paper_index.py
+   (do the citations hold up?)
+```
+
+`server.py` (FastAPI) and `cli.py` sit on top. The web app is in `frontend/` (React).
+
+## Development
 
 ```bash
 .venv/bin/ruff check .
 .venv/bin/pytest
-cd frontend && npx tsc --noEmit && npm run build
+(cd frontend && npx tsc --noEmit && npm run build)
 ```
 
-Never commit `.env` files, API keys, or copyrighted PDFs.
+Please do not commit API keys or copyrighted PDFs.
 
 ## License
 
-Released under the **MIT License**.
+[MIT](LICENSE)

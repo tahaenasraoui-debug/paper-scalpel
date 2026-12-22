@@ -60,6 +60,8 @@ class VerificationItem:
 class VerificationReport:
     missing_data_disclosures: int = 0
     items: list[VerificationItem] = field(default_factory=list)
+    # Numbers in sentences or rows without a citation: nothing to look them up in, so not checked.
+    unsourced: list[VerificationItem] = field(default_factory=list)
 
     def _count(self, *, number: bool, status: str | None = None) -> int:
         return sum(
@@ -96,12 +98,14 @@ class VerificationReport:
         return "needs_review" if any(it.status == "check" for it in self.items) else "all_found"
 
     def summary(self) -> str:
+        unsourced = f"{len(self.unsourced)} numbers have no citation" if self.unsourced else ""
         if not self.items:
-            return "Nothing to check: no citations found"
+            text = "Nothing to check: no citations found"
+            return f"{text}, {unsourced}" if unsourced else text
         text = f"{self.references_found}/{self.references_total} references exist"
         if self.numbers_total:
             text += f", {self.numbers_found}/{self.numbers_total} numbers found in their cited source"
-        return text
+        return f"{text}, {unsourced}" if unsourced else text
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -113,6 +117,7 @@ class VerificationReport:
             "numbers_found": self.numbers_found,
             "missing_data_disclosures": self.missing_data_disclosures,
             "items": [asdict(it) for it in self.items],
+            "unsourced": [asdict(it) for it in self.unsourced],
         }
 
 

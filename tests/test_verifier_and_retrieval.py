@@ -183,3 +183,18 @@ def _paper_for_claims() -> ParsedPaper:
     return ParsedPaper(
         title="T", authors_or_header="", page_count=1, raw_markdown=page, cleaned_markdown=page, page_texts=[page]
     )
+
+
+def test_numbers_without_a_citation_are_listed_as_unsourced() -> None:
+    paper = _sample_paper()
+    report = CitationVerifier.verify(
+        "- **Delta:** 10.5% better on copying.\n"
+        "Table 12 follows Smith (2023) and GPT-4.\n\n"
+        "It is 77.7 here [Table 99].",
+        paper,
+    )
+    assert [(i.citation, i.claim) for i in report.unsourced] == [
+        ("10.5", "**Delta:** 10.5% better on copying.")
+    ]
+    assert report.numbers_total == 0
+    assert "no citation" in report.summary()

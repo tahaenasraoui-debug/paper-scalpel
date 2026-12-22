@@ -49,7 +49,7 @@ STRICT RULES:
 {
   "paper_title": "...",
   "arxiv_id": null,
-  "style_preset": "arxiv_obsidian",
+  "style_preset": "light",
   "target_duration_sec": 120,
   "scenes": [
     {
@@ -192,11 +192,25 @@ def _extract_equation_steps(latex_expr: str, paper_text: str) -> list[EquationSt
     return steps
 
 
+def _clip(text: str, max_words: int, max_chars: int) -> str:
+    """`_shorten_words`, but a cut is always visible as "…"."""
+    whole = sanitize_for_tts(text)
+    short = _shorten_words(text, max_words, max_chars)
+    cut = whole.endswith("…") or len(short.split()) < len(whole.split())
+    return f"{short.rstrip('…')}…" if short and cut else short
+
+
 def _method_headings(paper: ParsedPaper) -> list[str]:
     """The paper's own subsection titles in its method section, without their numbers."""
+    found = re.findall(
+        r"(?m)^#{2,4}\s+(?:((?:\d+|[A-Z])(?:\.\d+)*)\.?\s+)?(.+)$", paper.sections.get("Methodology", "")
+    )
+    # Subsections say more than the one or two chapter titles above them.
+    if len(deeper := [f for f in found if f[0].count(".") == 1]) >= 2:
+        found = deeper
     headings: list[str] = []
-    for m in re.finditer(r"(?m)^#{2,4}\s+(?:(?:\d+|[A-Z])(?:\.\d+)*\.\s+)?(.+)$", paper.sections.get("Methodology", "")):
-        title = _shorten_words(m.group(1), max_words=4, max_chars=28)
+    for _, raw in found:
+        title = _shorten_words(raw, max_words=9, max_chars=56)
         if len(title) >= 4 and title not in headings:
             headings.append(title)
     return headings[:4]
@@ -234,7 +248,7 @@ def _sanitize_storyboard(sb: VideoStoryboard, mode: str | None = None) -> VideoS
         sc.duration_sec = est_dur
 
         vis = sc.visual
-        vis.bullet_points = [_shorten_words(bp, max_words=14, max_chars=110) for bp in vis.bullet_points if sanitize_for_tts(bp)][:4]
+        vis.bullet_points = [_clip(bp, max_words=24, max_chars=150) for bp in vis.bullet_points if sanitize_for_tts(bp)][:4]
         vis.callout = _shorten_words(vis.callout, max_words=18, max_chars=160)
         vis.chart_title = _shorten_words(vis.chart_title, max_words=12, max_chars=90)
         vis.equations = [
@@ -245,10 +259,10 @@ def _sanitize_storyboard(sb: VideoStoryboard, mode: str | None = None) -> VideoS
         if vis.concept_split:
             vis.concept_split.left.heading = _shorten_words(vis.concept_split.left.heading, 6, 52) or "Baseline"
             vis.concept_split.left.badge = _shorten_words(vis.concept_split.left.badge, 3, 28)
-            vis.concept_split.left.items = [_shorten_words(x, 8, 56) for x in vis.concept_split.left.items if sanitize_for_tts(x)][:3]
+            vis.concept_split.left.items = [_clip(x, 20, 125) for x in vis.concept_split.left.items if sanitize_for_tts(x)][:3]
             vis.concept_split.right.heading = _shorten_words(vis.concept_split.right.heading, 6, 52) or "Proposed"
             vis.concept_split.right.badge = _shorten_words(vis.concept_split.right.badge, 3, 28)
-            vis.concept_split.right.items = [_shorten_words(x, 8, 56) for x in vis.concept_split.right.items if sanitize_for_tts(x)][:3]
+            vis.concept_split.right.items = [_clip(x, 20, 125) for x in vis.concept_split.right.items if sanitize_for_tts(x)][:3]
             vis.concept_split.transform_label = _shorten_words(vis.concept_split.transform_label, 4, 40)
 
     if mode in ("ai", "heuristic", "demo"):
@@ -381,7 +395,7 @@ class StoryboardDirector:
         engine: HybridLLMEngine,
         analysis_results: dict[str, str] | None = None,
         target_duration_sec: int = 120,
-        style_preset: StylePreset = "3b1b_dark",
+        style_preset: StylePreset = "light",
     ) -> VideoStoryboard:
         sections_digest: list[str] = []
         for sec in ("Abstract", "Introduction", "Methodology", "Experiments & Benchmarks", "Limitations", "Conclusion"):
@@ -430,7 +444,7 @@ class StoryboardDirector:
     def build_heuristic_storyboard(
         paper: ParsedPaper,
         target_duration_sec: int = 120,
-        style_preset: StylePreset = "3b1b_dark",
+        style_preset: StylePreset = "light",
     ) -> VideoStoryboard:
         """
         Draft storyboard without a model. Everything it says or labels is the paper's own text
@@ -445,15 +459,10 @@ class StoryboardDirector:
                 for i, (t, cue) in enumerate(zip(texts, cues, strict=False), start=1)
             ]
 
-        def points(texts: list[str], max_words: int = 13, max_chars: int = 100) -> list[str]:
+        def points(texts: list[str], max_words: int = 24, max_chars: int = 150) -> list[str]:
             """The start of each sentence, marked with "…" where it is cut."""
-            out: list[str] = []
-            for text in texts:
-                short = _shorten_words(text.lstrip("-: "), max_words=max_words, max_chars=max_chars)
-                cut = len(short.split()) < len(text.lstrip("-: ").split())
-                if short:
-                    out.append(f"{short}…" if cut else short)
-            return list(dict.fromkeys(out))
+            bare = [re.sub(r"^[-: ]*(?:this section: *)?", "", t) for t in texts]
+            return list(dict.fromkeys(p for t in bare if (p := _clip(t[:1].upper() + t[1:], max_words, max_chars))))
 
         scenes: list[StoryboardScene] = []
 
@@ -490,16 +499,16 @@ class StoryboardDirector:
             hook = SceneVisualSpec(
                 visual_kind="concept_split",
                 concept_split=ConceptSplitSpec(
-                    left=SplitSide(heading="Background", badge="Before", items=points(abstract[:ours][:2], 8, 54)),
-                    right=SplitSide(heading="This Paper", badge="Proposed", items=points(abstract[ours:][:2], 8, 54)),
-                    transform_label="This paper",
+                    left=SplitSide(heading="Background", badge="Before", items=points(abstract[:ours][:2], 15, 95)),
+                    right=SplitSide(heading="This paper", badge="Proposed", items=points(abstract[ours:][:2], 15, 95)),
+                    transform_label="",
                 ),
             )
         else:
             hook = SceneVisualSpec(visual_kind="key_takeaways", bullet_points=points(abstract[:3]))
         add(
             "hook",
-            "What This Paper Is About",
+            "What this paper is about",
             _shorten_words(paper.title, 10, 78),
             say(opening, ("Reveal the background", "Reveal this paper")),
             "Abstract" if "Abstract" in paper.sections else "Introduction",
@@ -521,7 +530,7 @@ class StoryboardDirector:
                 method_visual = SceneVisualSpec(visual_kind="key_takeaways", bullet_points=points(method[:3]))
             add(
                 "architecture",
-                "How The Method Is Laid Out",
+                "How the method is laid out",
                 "Section titles from the paper, in order",
                 say(method[:2], ("Reveal the headings in order", "Move along the headings")),
                 "Methodology",
@@ -540,7 +549,7 @@ class StoryboardDirector:
                 lines.append("Here, " + ", and ".join(f"{st.symbol} is {st.meaning}" for st in steps) + ".")
             add(
                 "equation",
-                "A Key Equation",
+                "A key equation",
                 name,
                 say(lines, ("Write the equation", "Show what each symbol means")),
                 f"Eq. {equation.label}" if equation.label else equation.section,
@@ -558,7 +567,6 @@ class StoryboardDirector:
                 ChartDatum(
                     label=_shorten_words(str(r["label"]), 4, 24) or f"Row {i}",
                     value=float(r[metric]),
-                    highlight=(i == len(rows)),
                 )
                 for i, r in enumerate(rows, start=1)
             ]
@@ -569,7 +577,7 @@ class StoryboardDirector:
                 values += f" and {items[-1].label} at {items[-1].value:g}"
             add(
                 "benchmark",
-                "Results Reported In The Paper",
+                "Results reported in the paper",
                 f"{metric}, {source}",
                 say([f"For {metric}, the paper reports {values}.", *experiments[:1]], ("Grow the bars", "Hold the chart")),
                 source,
@@ -578,7 +586,7 @@ class StoryboardDirector:
         elif experiments:
             add(
                 "ablation",
-                "What The Experiments Cover",
+                "What the experiments cover",
                 "From the paper's experiments section",
                 say(experiments[:2], ("Reveal the first point", "Reveal the next point")),
                 "Experiments",
@@ -591,7 +599,7 @@ class StoryboardDirector:
         if closing:
             add(
                 "verdict",
-                "What The Authors Conclude",
+                "What the authors conclude",
                 f"From the paper's {closing_section.lower()} section",
                 say(closing[:2], ("Reveal the first point", "Reveal the next point")),
                 closing_section,
@@ -610,7 +618,7 @@ class StoryboardDirector:
 
     @staticmethod
     def build_attention_demo_storyboard(
-        style_preset: StylePreset = "3b1b_dark",
+        style_preset: StylePreset = "light",
     ) -> VideoStoryboard:
         """Canonical 5-scene demo storyboard for Attention Is All You Need (arXiv:1706.03762)."""
         sb = VideoStoryboard(

@@ -146,7 +146,7 @@ def test_ast_sandbox_accepts_all_seven_visual_kinds() -> None:
         ),
     ]
     for sc in sample_scenes:
-        code = synthesize_template_scene_code(sc, "arxiv_obsidian", beat_durations=[4.0, 4.0])
+        code = synthesize_template_scene_code(sc, "light", beat_durations=[4.0, 4.0])
         assert validate_manim_ast(code) == [], f"AST error on {sc.visual.visual_kind}"
 
 

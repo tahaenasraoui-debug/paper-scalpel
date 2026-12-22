@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { CheckCircle2, Loader2, Search, X, AlertCircle } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { api } from "../api";
 import { pickBestInstalledModel } from "../App";
 import type { LLMConfigPayload, ProviderPreset, TaskSettings } from "../types";
@@ -12,452 +12,359 @@ interface SettingsModalProps {
   onSave: (next: TaskSettings) => void;
 }
 
-const CTX_OPTIONS = [8192, 16384, 32768, 65536, 128000, 131072, 200000];
+type Slot = "analysis" | "videoCoder" | "visionQa";
+type Tab = "analysis" | "video" | "voice";
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({
-  open,
-  onClose,
-  providers,
-  settings,
-  onSave,
-}) => {
-  const [draft, setDraft] = useState<TaskSettings>(settings);
-  const [activeSection, setActiveSection] = useState<"analysis" | "video" | "vision" | "tts">(
-    "analysis"
-  );
-  const [detectStatus, setDetectStatus] = useState<{
-    ok?: boolean;
-    message: string;
-    models: string[];
-    loading: boolean;
-  }>({ message: "", models: [], loading: false });
+const TABS: Array<{ id: Tab; label: string }> = [
+  { id: "analysis", label: "Reading papers" },
+  { id: "video", label: "Making videos" },
+  { id: "voice", label: "Voice" },
+];
+const CONTEXT_SIZES = [8192, 16384, 32768, 65536, 128000, 131072, 200000];
+const field = "mt-1 block w-full h-10 px-3 rounded border border-muted/70 bg-surface text-ink";
 
-  React.useEffect(() => {
-    if (open) {
-      setDraft(settings);
-      setDetectStatus({ message: "", models: [], loading: false });
-    }
-  }, [open, settings]);
+/** "Local AI — Ollama (http://localhost:11434/v1)" is the stored id; people only need "Ollama, on this computer". */
+const providerName = (p: ProviderPreset) => {
+  const name = p.label.replace(/\s*\(http[^)]*\)/, "").replace(/^.*?\s—\s/, "");
+  return p.is_local ? `${name}, on this computer` : name;
+};
 
-  if (!open) return null;
+const ModelFields: React.FC<{
+  config: LLMConfigPayload;
+  providers: ProviderPreset[];
+  onChange: (patch: Partial<LLMConfigPayload>) => void;
+}> = ({ config, providers, onChange }) => {
+  const [found, setFound] = useState<string[]>([]);
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [looking, setLooking] = useState(false);
+  const preset = providers.find((p) => p.label === config.provider_mode);
+  const listId = React.useId();
 
-  const updateSlot = (
-    slot: "analysis" | "videoCoder" | "visionQa",
-    patch: Partial<LLMConfigPayload>
-  ) => {
-    setDraft((prev) => ({
-      ...prev,
-      [slot]: { ...prev[slot], ...patch },
-    }));
-  };
-
-  const applyPreset = (slot: "analysis" | "videoCoder" | "visionQa", presetLabel: string) => {
-    const preset = providers.find((p) => p.label === presetLabel);
-    if (!preset) return;
-    updateSlot(slot, {
-      provider_mode: preset.label,
-      base_url: preset.base_url,
-      model_name: preset.default_model,
-      num_ctx: preset.default_ctx,
-      api_key: preset.is_local ? "local-no-key-required" : "",
-    });
-    setDetectStatus({ message: "", models: [], loading: false });
-  };
-
-  const runDetect = async (slot: "analysis" | "videoCoder" | "visionQa", cfg: LLMConfigPayload) => {
-    setDetectStatus({ message: "Querying /v1/models...", models: [], loading: true });
+  const findModels = async () => {
+    setLooking(true);
+    setStatus(null);
     try {
-      const res = await api.detectModels(cfg.base_url, cfg.api_key);
-      let msg = res.message;
-      if (res.ok && res.models.length > 0 && !res.models.includes(cfg.model_name)) {
-        const best = pickBestInstalledModel(cfg.model_name, res.models);
-        updateSlot(slot, { model_name: best });
-        msg = `${res.message} — auto-selected '${best}'`;
+      const res = await api.detectModels(config.base_url, config.api_key);
+      setFound(res.models);
+      if (!res.ok || res.models.length === 0) {
+        setStatus({ ok: false, text: res.message || "No models found at this address." });
+        return;
       }
-      setDetectStatus({
-        ok: res.ok,
-        message: msg,
-        models: res.models,
-        loading: false,
-      });
+      const best = pickBestInstalledModel(config.model_name, res.models);
+      const count = `Found ${res.models.length} ${res.models.length === 1 ? "model" : "models"}.`;
+      if (best !== config.model_name) {
+        setStatus({ ok: true, text: `${count} ${config.model_name} isn’t one of them, so ${best} is selected.` });
+        onChange({ model_name: best });
+      } else setStatus({ ok: true, text: count });
     } catch (err) {
-      setDetectStatus({
-        ok: false,
-        message: err instanceof Error ? err.message : String(err),
-        models: [],
-        loading: false,
-      });
+      setStatus({ ok: false, text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setLooking(false);
     }
   };
 
-  const renderLLMSlot = (slot: "analysis" | "videoCoder" | "visionQa") => {
-    const cfg = draft[slot];
-    const preset = providers.find((p) => p.label === cfg.provider_mode);
-    const suggestions = preset?.suggestions ?? [cfg.model_name];
-    const isLocal = Boolean(preset?.is_local);
+  return (
+    <div className="space-y-5">
+      <label className="block text-muted">
+        Where the model runs
+        <select
+          value={config.provider_mode}
+          onChange={(e) => {
+            const next = providers.find((p) => p.label === e.target.value);
+            if (!next) return;
+            setFound([]);
+            setStatus(null);
+            onChange({
+              provider_mode: next.label,
+              base_url: next.base_url,
+              model_name: next.default_model,
+              num_ctx: next.default_ctx,
+              api_key: next.is_local ? "local-no-key-required" : "",
+            });
+          }}
+          className={field}
+        >
+          {providers.map((p) => (
+            <option key={p.id} value={p.label}>
+              {providerName(p)}
+            </option>
+          ))}
+        </select>
+      </label>
 
-    return (
-      <div className="space-y-3.5">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-sm font-medium text-muted mb-1">
-              Provider Preset
-            </label>
-            <select
-              value={cfg.provider_mode}
-              onChange={(e) => applyPreset(slot, e.target.value)}
-              className="w-full px-2.5 py-2 rounded-md border border-border bg-canvas text-sm text-ink"
-            >
-              {providers.map((p) => (
-                <option key={p.id} value={p.label}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-muted mb-1">
-              Base URL (OpenAI-Compatible)
-            </label>
-            <input
-              type="text"
-              value={cfg.base_url}
-              onChange={(e) => updateSlot(slot, { base_url: e.target.value })}
-              className="w-full px-2.5 py-2 rounded-md border border-border bg-canvas text-sm text-ink "
-            />
-          </div>
-        </div>
+      {!preset?.is_local && (
+        <label className="block text-muted">
+          API key
+          <input
+            type="password"
+            value={config.api_key}
+            onChange={(e) => onChange({ api_key: e.target.value })}
+            className={field}
+          />
+          <span className="block mt-1.5 text-sm">
+            Kept in this browser and sent with each request, never saved on the server. Leave it empty to use the key in
+            your .env file.
+          </span>
+        </label>
+      )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-sm font-medium text-muted mb-1">
-              API Key {isLocal ? "(optional for local)" : "(stored only in browser localStorage)"}
-            </label>
-            <input
-              type="password"
-              value={cfg.api_key}
-              onChange={(e) => updateSlot(slot, { api_key: e.target.value })}
-              placeholder={isLocal ? "local-no-key-required" : "sk-... (or rely on server .env)"}
-              className="w-full px-2.5 py-2 rounded-md border border-border bg-canvas text-sm text-ink "
-            />
-          </div>
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-sm font-medium text-muted">Model ID</label>
-              <button
-                type="button"
-                onClick={() => runDetect(slot, cfg)}
-                disabled={detectStatus.loading}
-                className="inline-flex items-center gap-1 text-sm text-accent hover:underline cursor-pointer"
-              >
-                {detectStatus.loading ? (
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                ) : (
-                  <Search className="w-3 h-3" />
-                )}
-                Detect Models
-              </button>
-            </div>
-            <input
-              type="text"
-              list={`models-${slot}`}
-              value={cfg.model_name}
-              onChange={(e) => updateSlot(slot, { model_name: e.target.value })}
-              className="w-full px-2.5 py-2 rounded-md border border-border bg-canvas text-sm text-ink "
-            />
-            <datalist id={`models-${slot}`}>
-              {(detectStatus.models.length > 0 ? detectStatus.models : suggestions).map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-            {detectStatus.models.length > 0 && (
-              <div className="flex flex-wrap gap-1 mt-1.5">
-                {detectStatus.models.slice(0, 8).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => updateSlot(slot, { model_name: m })}
-                    className={`px-1.5 py-0.5 rounded border text-sm cursor-pointer ${
-                      cfg.model_name === m
-                        ? "border-accent bg-primary/20 text-accent"
-                        : "border-border bg-canvas text-muted hover:text-ink"
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {detectStatus.message && (
-          <div
-            className={`flex items-center gap-1.5 text-sm px-2.5 py-1.5 rounded border ${
-              detectStatus.ok
-                ? "border-accent/40 bg-primary/10 text-accent"
-                : "border-warn/40 bg-warn/10 text-warn"
-            }`}
-          >
-            {detectStatus.ok ? (
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-            ) : (
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>{detectStatus.message}</span>
-          </div>
+      <div>
+        <label className="block text-muted">
+          Model
+          <input
+            type="text"
+            list={listId}
+            value={config.model_name}
+            onChange={(e) => onChange({ model_name: e.target.value })}
+            className={field}
+          />
+        </label>
+        <datalist id={listId}>
+          {(found.length > 0 ? found : (preset?.suggestions ?? [])).map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
+        <button
+          type="button"
+          onClick={findModels}
+          disabled={looking}
+          className="mt-2 text-primary hover:underline underline-offset-4 disabled:opacity-50"
+        >
+          {looking ? "Looking…" : "Find available models"}
+        </button>
+        {status && (
+          <p role="status" className={`mt-1 ${status.ok ? "text-muted" : "text-danger"}`}>
+            {status.text}
+          </p>
         )}
+      </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div>
-            <label className="block text-sm font-medium text-muted mb-1">
-              Execution Strategy
+      <details>
+        <summary className="cursor-pointer text-muted hover:text-ink">Advanced</summary>
+        <div className="mt-4 space-y-5">
+          <label className="block text-muted">
+            Server address
+            <input
+              type="text"
+              value={config.base_url}
+              onChange={(e) => onChange({ base_url: e.target.value })}
+              className={field}
+            />
+          </label>
+          <div className="grid sm:grid-cols-2 gap-5">
+            <label className="block text-muted">
+              Context size
+              <select
+                value={config.num_ctx}
+                onChange={(e) => onChange({ num_ctx: Number(e.target.value) })}
+                className={field}
+              >
+                {CONTEXT_SIZES.map((c) => (
+                  <option key={c} value={c}>
+                    {c.toLocaleString()} tokens
+                  </option>
+                ))}
+              </select>
             </label>
-            <select
-              value={cfg.execution_strategy}
-              onChange={(e) => updateSlot(slot, { execution_strategy: e.target.value })}
-              className="w-full px-2.5 py-2 rounded-md border border-border bg-canvas text-sm text-ink"
-            >
-              <option value="Auto (Smart Context Routing)">Auto (Smart Routing)</option>
-              <option value="Full-Context Pass (Single Whole-Paper Prompt)">Full-Context Pass</option>
-              <option value="Section-Routed Map-Reduce (VRAM-Safe Local Mode)">
-                Section-Routed Map-Reduce
-              </option>
-            </select>
+            <label className="block text-muted">
+              How much of the paper it reads
+              <select
+                value={config.execution_strategy}
+                onChange={(e) => onChange({ execution_strategy: e.target.value })}
+                className={field}
+              >
+                <option value="Auto (Smart Context Routing)">Whatever fits</option>
+                <option value="Full-Context Pass (Single Whole-Paper Prompt)">The whole paper</option>
+                <option value="Section-Routed Map-Reduce (VRAM-Safe Local Mode)">Only the relevant sections</option>
+              </select>
+            </label>
           </div>
-          <div>
-            <label className="block text-sm font-medium text-muted mb-1">
-              Context Window ({cfg.num_ctx.toLocaleString()})
-            </label>
-            <select
-              value={cfg.num_ctx}
-              onChange={(e) => updateSlot(slot, { num_ctx: Number(e.target.value) })}
-              className="w-full px-2.5 py-2 rounded-md border border-border bg-canvas text-sm text-ink "
-            >
-              {CTX_OPTIONS.map((c) => (
-                <option key={c} value={c}>
-                  {c.toLocaleString()} tokens
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-muted mb-1">
-              Temperature ({cfg.temperature.toFixed(2)})
-            </label>
+          <label className="block text-muted">
+            Temperature: {config.temperature.toFixed(2)}
             <input
               type="range"
               min={0}
               max={1}
               step={0.05}
-              value={cfg.temperature}
-              onChange={(e) => updateSlot(slot, { temperature: Number(e.target.value) })}
-              className="w-full accent-primary mt-2"
+              value={config.temperature}
+              onChange={(e) => onChange({ temperature: Number(e.target.value) })}
+              className="mt-2 block w-full accent-primary"
             />
-          </div>
+            <span className="block text-sm">Lower stays closer to the paper.</span>
+          </label>
         </div>
-      </div>
-    );
-  };
+      </details>
+    </div>
+  );
+};
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, providers, settings, onSave }) => {
+  const [draft, setDraft] = useState<TaskSettings>(settings);
+  const [tab, setTab] = useState<Tab>("analysis");
+  const dialog = useRef<HTMLDialogElement | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setDraft(settings);
+      dialog.current?.showModal();
+    } else dialog.current?.close();
+  }, [open, settings]);
+
+  const set = (patch: Partial<TaskSettings>) => setDraft((prev) => ({ ...prev, ...patch }));
+  const modelFields = (slot: Slot) => (
+    <ModelFields
+      key={slot}
+      config={draft[slot]}
+      providers={providers}
+      onChange={(patch) => setDraft((prev) => ({ ...prev, [slot]: { ...prev[slot], ...patch } }))}
+    />
+  );
+  const check = (label: string, on: boolean, change: (on: boolean) => void) => (
+    <label className="flex items-start gap-2.5 cursor-pointer">
+      <input
+        type="checkbox"
+        checked={on}
+        onChange={(e) => change(e.target.checked)}
+        className="mt-1 w-4 h-4 shrink-0 accent-primary"
+      />
+      {label}
+    </label>
+  );
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="BYO AI API settings"
+    <dialog
+      ref={dialog}
+      onClose={onClose}
+      aria-labelledby="settings-title"
+      className="w-[min(38rem,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] rounded-md bg-surface text-ink p-0 shadow-2xl backdrop:bg-black/50"
     >
-      <div className="w-full max-w-2xl rounded-lg border border-border bg-surface overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="px-5 py-3.5 border-b border-border flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-semibold text-ink">BYO AI API & Task Model Routing</h2>
-            <p className="text-sm text-muted">
-              Bring your own local Ollama/llama.cpp server or Cloud API keys. Keys remain in browser storage.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close settings"
-            className="p-1 rounded text-muted hover:text-ink cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Sub-navigation */}
-        <div className="px-5 pt-3 border-b border-border flex gap-4 text-sm">
-          {(
-            [
-              ["analysis", "1. Analysis & Chat"],
-              ["video", "2. Manim Video Coder"],
-              ["vision", "3. Vision Frame QA"],
-              ["tts", "4. Voice Narration (TTS)"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
-                setActiveSection(id);
-                setDetectStatus({ message: "", models: [], loading: false });
-              }}
-              className={`pb-2.5 border-b-2 font-medium transition-colors cursor-pointer ${
-                activeSection === id
-                  ? "border-accent text-accent"
-                  : "border-transparent text-muted hover:text-ink"
-              }`}
-            >
-              {label}
+      {open && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSave(draft);
+            onClose();
+          }}
+          className="flex flex-col max-h-[calc(100dvh-2rem)]"
+        >
+          <div className="px-7 pt-6 flex items-center justify-between">
+            <h2 id="settings-title" className="text-xl font-semibold">
+              Settings
+            </h2>
+            <button type="button" onClick={onClose} aria-label="Close" className="p-2 -m-2 text-muted hover:text-ink">
+              <X className="w-5 h-5" />
             </button>
-          ))}
-        </div>
+          </div>
+          <div className="px-7 mt-4 border-b border-border flex gap-4 sm:gap-6 overflow-x-auto [scrollbar-width:none]">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                aria-pressed={tab === t.id}
+                onClick={() => setTab(t.id)}
+                className={`pb-2.5 border-b-2 font-medium whitespace-nowrap ${
+                  tab === t.id ? "border-primary" : "border-transparent text-muted hover:text-ink"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
 
-        <div className="p-5 overflow-y-auto space-y-4">
-          {activeSection === "analysis" && renderLLMSlot("analysis")}
+          <div className="px-7 py-6 overflow-y-auto min-h-[21rem] space-y-5">
+            {tab === "analysis" && modelFields("analysis")}
 
-          {activeSection === "video" && (
-            <div className="space-y-3">
-              <label className="flex items-center gap-2 text-sm text-ink cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={draft.useSeparateVideoModel}
-                  onChange={(e) =>
-                    setDraft((p) => ({ ...p, useSeparateVideoModel: e.target.checked }))
-                  }
-                  className="accent-primary"
-                />
-                <span>Use a dedicated model for Manim code generation & traceback repair</span>
-              </label>
-              {draft.useSeparateVideoModel ? (
-                renderLLMSlot("videoCoder")
-              ) : (
-                <p className="text-sm text-muted bg-canvas p-3 rounded border border-border">
-                  Currently reusing your primary Analysis model ({draft.analysis.model_name}) for Manim storyboard and code generation.
-                </p>
-              )}
-            </div>
-          )}
+            {tab === "video" && (
+              <>
+                {check(
+                  `Use a different model than ${draft.analysis.model_name} for video scripts and animations`,
+                  draft.useSeparateVideoModel,
+                  (on) => set({ useSeparateVideoModel: on })
+                )}
+                {draft.useSeparateVideoModel && modelFields("videoCoder")}
+                {check(
+                  "Have a model that can see images check each scene for overlapping text",
+                  draft.useVisionQaModel,
+                  (on) => set({ useVisionQaModel: on })
+                )}
+                {draft.useVisionQaModel && modelFields("visionQa")}
+              </>
+            )}
 
-          {activeSection === "vision" && (
-            <div className="space-y-3">
-              <label className="flex items-center gap-2 text-sm text-ink cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={draft.useVisionQaModel}
-                  onChange={(e) =>
-                    setDraft((p) => ({ ...p, useVisionQaModel: e.target.checked }))
-                  }
-                  className="accent-primary"
-                />
-                <span>Enable multimodal Vision-LLM QA (inspects rendered Manim keyframes for overlaps)</span>
-              </label>
-              {draft.useVisionQaModel ? (
-                renderLLMSlot("visionQa")
-              ) : (
-                <p className="text-sm text-muted bg-canvas p-3 rounded border border-border">
-                  Disabled by default. Enable and select a vision-capable model (e.g. gpt-4o, gemini-2.5-pro, claude-sonnet-4) to automatically inspect video frames.
-                </p>
-              )}
-            </div>
-          )}
-
-          {activeSection === "tts" && (
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-sm font-medium text-muted mb-1">
-                    TTS Narration Backend
-                  </label>
+            {tab === "voice" && (
+              <>
+                <label className="block text-muted">
+                  Narration
                   <select
                     value={draft.ttsMode}
-                    onChange={(e) =>
-                      setDraft((p) => ({
-                        ...p,
-                        ttsMode: e.target.value as "edge" | "openai" | "silent",
-                      }))
-                    }
-                    className="w-full px-2.5 py-2 rounded-md border border-border bg-canvas text-sm text-ink"
+                    onChange={(e) => set({ ttsMode: e.target.value as TaskSettings["ttsMode"] })}
+                    className={field}
                   >
-                    <option value="edge">Free Neural TTS (Microsoft Edge TTS)</option>
-                    <option value="openai">BYO OpenAI-Compatible /v1/audio/speech</option>
-                    <option value="silent">Silent Pacing + Subtitles (.srt)</option>
+                    <option value="edge">Microsoft Edge voices, free</option>
+                    <option value="openai">An OpenAI-compatible speech service</option>
+                    <option value="silent">No voice, subtitles only</option>
                   </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-muted mb-1">
-                    Voice Name
+                  {draft.ttsMode === "edge" && (
+                    <span className="block mt-1.5 text-sm">The narration text is sent to Microsoft to be spoken.</span>
+                  )}
+                </label>
+                {draft.ttsMode !== "silent" && (
+                  <label className="block text-muted">
+                    Voice
+                    <input
+                      type="text"
+                      value={draft.ttsVoice}
+                      onChange={(e) => set({ ttsVoice: e.target.value })}
+                      placeholder={draft.ttsMode === "edge" ? "en-US-AndrewNeural" : "alloy"}
+                      className={field}
+                    />
                   </label>
-                  <input
-                    type="text"
-                    value={draft.ttsVoice}
-                    onChange={(e) => setDraft((p) => ({ ...p, ttsVoice: e.target.value }))}
-                    placeholder="en-US-AndrewNeural or alloy"
-                    className="w-full px-2.5 py-2 rounded-md border border-border bg-canvas text-sm text-ink "
-                  />
-                </div>
-              </div>
-              {draft.ttsMode === "openai" && (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-sm font-medium text-muted mb-1">
-                      TTS Base URL
+                )}
+                {draft.ttsMode === "openai" && (
+                  <>
+                    <label className="block text-muted">
+                      Server address
+                      <input
+                        type="text"
+                        value={draft.ttsBaseUrl}
+                        onChange={(e) => set({ ttsBaseUrl: e.target.value })}
+                        className={field}
+                      />
                     </label>
-                    <input
-                      type="text"
-                      value={draft.ttsBaseUrl}
-                      onChange={(e) => setDraft((p) => ({ ...p, ttsBaseUrl: e.target.value }))}
-                      className="w-full px-2.5 py-2 rounded-md border border-border bg-canvas text-sm text-ink "
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-muted mb-1">
-                      TTS Model
+                    <label className="block text-muted">
+                      Model
+                      <input
+                        type="text"
+                        value={draft.ttsModel}
+                        onChange={(e) => set({ ttsModel: e.target.value })}
+                        className={field}
+                      />
                     </label>
-                    <input
-                      type="text"
-                      value={draft.ttsModel}
-                      onChange={(e) => setDraft((p) => ({ ...p, ttsModel: e.target.value }))}
-                      className="w-full px-2.5 py-2 rounded-md border border-border bg-canvas text-sm text-ink "
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-muted mb-1">
-                      TTS API Key
+                    <label className="block text-muted">
+                      API key
+                      <input
+                        type="password"
+                        value={draft.ttsApiKey}
+                        onChange={(e) => set({ ttsApiKey: e.target.value })}
+                        className={field}
+                      />
                     </label>
-                    <input
-                      type="password"
-                      value={draft.ttsApiKey}
-                      onChange={(e) => setDraft((p) => ({ ...p, ttsApiKey: e.target.value }))}
-                      className="w-full px-2.5 py-2 rounded-md border border-border bg-canvas text-sm text-ink "
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+                  </>
+                )}
+              </>
+            )}
+          </div>
 
-        <div className="px-5 py-3 border-t border-border flex justify-end gap-2 bg-canvas">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-3.5 py-1.5 rounded-md border border-border text-sm text-muted hover:text-ink cursor-pointer"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onSave(draft);
-              onClose();
-            }}
-            className="px-4 py-1.5 rounded-md bg-primary hover:bg-primary/90 text-on-primary text-sm font-medium cursor-pointer"
-          >
-            Save Configuration
-          </button>
-        </div>
-      </div>
-    </div>
+          <div className="px-7 py-4 border-t border-border flex justify-end gap-3">
+            <button type="button" onClick={onClose} className="h-10 px-4 rounded text-muted hover:text-ink">
+              Cancel
+            </button>
+            <button type="submit" className="h-10 px-5 rounded bg-primary text-on-primary font-semibold">
+              Save
+            </button>
+          </div>
+        </form>
+      )}
+    </dialog>
   );
 };

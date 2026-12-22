@@ -252,3 +252,25 @@ def test_hyphens_in_table_cells_are_not_html_escaped() -> None:
     paper = AcademicPaperParser().parse_pdf(doc.tobytes())
     assert "Pythia-160M" in paper.tables[0].markdown
     assert "&#" not in paper.get_tables_markdown() + paper.raw_markdown
+
+
+def test_sections_follow_the_paper_numbering() -> None:
+    raw_md = "\n\n".join(
+        [
+            "## Abstract\nShort.",
+            "## 1. Introduction\nWhy.",
+            "## 2. State Space Models\nBackground maths.",
+            "## 3. Selective Scan\nOur design.",
+            "### 3.1. Overview of the Scan\nHow it runs.",
+            "## 4. Empirical Evaluation\nTests.",
+            "### 4.6. Model Ablations\nRemoved parts.",
+            "## 5. Conclusion\nDone.",
+            "## E. Details\nExtra.",
+            "### E.2. Model Sizes\nMore extra.",
+        ]
+    )
+    sections, _, _ = AcademicPaperParser()._segment_and_strip_references(raw_md, strip_references=True)
+    assert "Why." in sections["Introduction"] and "Background" not in sections["Introduction"]
+    assert all(t in sections["Methodology"] for t in ("Background maths.", "Our design.", "How it runs."))
+    assert "Removed parts." in sections["Experiments & Benchmarks"]
+    assert "More extra." in sections["Appendix"]

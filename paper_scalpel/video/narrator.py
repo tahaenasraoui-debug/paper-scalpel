@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import json
+import logging
 import re
 import subprocess
 from dataclasses import dataclass, field
@@ -17,6 +18,8 @@ from pathlib import Path
 import httpx
 
 from paper_scalpel.video.schema import RenderConfig, StoryboardScene, TTSMode
+
+logger = logging.getLogger(__name__)
 
 _FRONTMATTER_CMDS: dict[str, int] = {
     "title": 1,
@@ -408,13 +411,14 @@ class NarrationEngine:
                     dur = probe_media_duration(mp3_path)
                     return mp3_path, dur, "edge", ""
             except Exception as exc:
+                logger.warning("Voice failed (%s): %s", config.tts_mode, exc)
                 est = cls.estimate_speech_seconds(clean_text, floor_sec=floor_sec)
                 dur = cls.synthesize_silent_wav(wav_path, est)
                 return (
                     wav_path,
                     dur,
                     "silent",
-                    f"Edge TTS unavailable ({exc}); fell back to silent timing.",
+                    "The free Edge voice could not be reached, so this scene is silent.",
                 )
 
         if config.tts_mode == "openai":
@@ -424,13 +428,14 @@ class NarrationEngine:
                     dur = probe_media_duration(mp3_path)
                     return mp3_path, dur, "openai", ""
             except Exception as exc:
+                logger.warning("Voice failed (%s): %s", config.tts_mode, exc)
                 est = cls.estimate_speech_seconds(clean_text, floor_sec=floor_sec)
                 dur = cls.synthesize_silent_wav(wav_path, est)
                 return (
                     wav_path,
                     dur,
                     "silent",
-                    f"Cloud TTS failed ({exc}); fell back to silent timing.",
+                    "The cloud voice failed, so this scene is silent. Check the voice settings.",
                 )
 
         est = max(float(floor_sec), cls.estimate_speech_seconds(clean_text, floor_sec=3.0))

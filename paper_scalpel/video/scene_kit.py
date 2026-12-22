@@ -1,6 +1,6 @@
 """
 paper_scalpel/video/scene_kit.py
-Provides the standalone `scalpel_kit.py` ManimCE layout-safe 3B1B choreography kit
+Provides the standalone `scalpel_kit.py` ManimCE layout-safe scene kit
 and deterministic template scene synthesizer from StoryboardScene IR.
 """
 
@@ -48,58 +48,34 @@ from manim import (
     smooth,
 )
 
+# White page or dark desk, with one blue for what matters. "good", "cool" and "accent" are the
+# same blue on purpose: a slide has one highlight colour.
 PALETTES = {
-    "arxiv_obsidian": {
-        "bg": "#050506",
-        "surface": "#111114",
-        "border": "#26262C",
-        "text": "#F2F2F5",
-        "muted": "#8E8E98",
-        "primary": "#B31B1B",
-        "accent": "#EF4444",
-        "cool": "#38BDF8",
-        "good": "#22C55E",
-        "bar_muted": "#3F3F46",
-        "warn": "#F59E0B",
+    "light": {
+        "bg": "#FFFFFF",
+        "surface": "#EEF1F4",
+        "border": "#C4CCD4",
+        "text": "#161B22",
+        "muted": "#545F6B",
+        "primary": "#1854B0",
+        "accent": "#1854B0",
+        "cool": "#1854B0",
+        "good": "#1854B0",
+        "bar_muted": "#A9B4BF",
+        "warn": "#545F6B",
     },
-    "3b1b_dark": {
-        "bg": "#0E1512",
-        "surface": "#19211D",
-        "border": "#2A3A33",
-        "text": "#E7F6EF",
-        "muted": "#94A89E",
-        "primary": "#0A8662",
-        "accent": "#30B88B",
-        "cool": "#38BDF8",
-        "good": "#34D399",
-        "bar_muted": "#4B6358",
-        "warn": "#F59E0B",
-    },
-    "chalkboard": {
-        "bg": "#15201B",
-        "surface": "#1F2D27",
-        "border": "#33473E",
-        "text": "#F2F7F4",
-        "muted": "#A3B8AE",
-        "primary": "#22A07A",
-        "accent": "#5EEAD4",
-        "cool": "#7DD3FC",
-        "good": "#4ADE80",
-        "bar_muted": "#52695F",
-        "warn": "#FBBF24",
-    },
-    "paper_light": {
-        "bg": "#F4FEFA",
-        "surface": "#E6F4EE",
-        "border": "#C0D8CD",
-        "text": "#131D19",
-        "muted": "#496157",
-        "primary": "#0A8662",
-        "accent": "#00835F",
-        "cool": "#0284C7",
-        "good": "#16A34A",
-        "bar_muted": "#7C9B8E",
-        "warn": "#B45309",
+    "dark": {
+        "bg": "#1B2026",
+        "surface": "#262C34",
+        "border": "#48525E",
+        "text": "#E9EDF1",
+        "muted": "#A4AFBB",
+        "primary": "#8AB8FF",
+        "accent": "#8AB8FF",
+        "cool": "#8AB8FF",
+        "good": "#8AB8FF",
+        "bar_muted": "#66727F",
+        "warn": "#A4AFBB",
     },
 }
 
@@ -107,41 +83,18 @@ PALETTES = {
 class ScalpelScene(Scene):
     """Layout-safe base scene enforcing clean 16:9 zones, math fallback, and beat pacing."""
 
-    STYLE_PRESET = "arxiv_obsidian"
+    FONT = "Sans"  # the system's sans-serif; the unnamed default is a serif on some systems
+
+    STYLE_PRESET = "light"
 
     def setup(self) -> None:
-        self.palette = PALETTES.get(self.STYLE_PRESET, PALETTES["arxiv_obsidian"])
+        Text.set_default(font=self.FONT)
+        self.palette = PALETTES.get(self.STYLE_PRESET, PALETTES["light"])
         self.camera.background_color = self.palette["bg"]
         self._elapsed = 0.0
         self._header_group = None
         self._footer_group = None
         self._caption_mob = None
-        self._add_subtle_grid()
-
-    def _add_subtle_grid(self) -> None:
-        p = self.palette
-        grid_lines = []
-        for gx in range(-6, 7, 2):
-            grid_lines.append(
-                Line(
-                    [gx, -3.5, 0],
-                    [gx, 2.5, 0],
-                    color=p["border"],
-                    stroke_width=0.75,
-                    stroke_opacity=0.22,
-                )
-            )
-        for gy in (-2.0, -0.5, 1.0, 2.5):
-            grid_lines.append(
-                Line(
-                    [-6.7, gy, 0],
-                    [6.7, gy, 0],
-                    color=p["border"],
-                    stroke_width=0.75,
-                    stroke_opacity=0.22,
-                )
-            )
-        self.add(VGroup(*grid_lines))
 
     def _step_wait(self, sec: float) -> None:
         if sec > 0.03:
@@ -182,22 +135,11 @@ class ScalpelScene(Scene):
         clean = " ".join(str(text or "").split())
         if not clean:
             return
-        wrapped = textwrap.shorten(clean, width=78, placeholder="...")
-        p = self.palette
-        txt = Text(wrapped, font_size=17, color=p["muted"])
-        if txt.width > 8.6:
-            txt.scale_to_fit_width(8.6)
-        box = RoundedRectangle(
-            corner_radius=0.08,
-            width=txt.width + 0.34,
-            height=0.42,
-            stroke_color=p["border"],
-            stroke_width=1.0,
-            fill_color=p["surface"],
-            fill_opacity=0.88,
-        )
-        txt.move_to(box.get_center())
-        new_cap = VGroup(box, txt).move_to([-1.65, -3.32, 0.0])
+        wrapped = textwrap.shorten(clean, width=88, placeholder="...")
+        new_cap = Text(wrapped, font_size=18, color=self.palette["muted"])
+        if new_cap.width > 9.2:
+            new_cap.scale_to_fit_width(9.2)
+        new_cap.move_to([-6.6, -3.42, 0.0], aligned_edge=LEFT)
         if self._caption_mob is None:
             self._caption_mob = new_cap
             self._run(FadeIn(new_cap, shift=UP * 0.06), run_time=0.3)
@@ -205,49 +147,25 @@ class ScalpelScene(Scene):
             self._run(ReplacementTransform(self._caption_mob, new_cap), run_time=0.32)
             self._caption_mob = new_cap
 
-    def add_header(self, title: str, badge: str = "ANALYSIS", subtitle: str = "") -> VGroup:
+    def add_header(self, title: str, badge: str = "", subtitle: str = "") -> VGroup:
+        """Slide title. `badge` is accepted for older scene code and not drawn."""
         p = self.palette
-        clean_title = textwrap.shorten(str(title), width=48, placeholder="...")
-        title_mob = Text(clean_title, font_size=28, color=p["text"], weight="BOLD")
-        if title_mob.width > 9.4:
-            title_mob.scale_to_fit_width(9.4)
-        title_mob.to_corner(UP + LEFT, buff=0.38)
+        clean_title = textwrap.shorten(str(title), width=60, placeholder="...")
+        title_mob = Text(clean_title, font_size=32, color=p["text"], weight="BOLD")
+        if title_mob.width > 13.2:
+            title_mob.scale_to_fit_width(13.2)
+        title_mob.move_to([-6.6, 3.28, 0.0], aligned_edge=LEFT)
 
-        badge_text = Text(str(badge).upper()[:18], font_size=15, color=p["accent"], weight="BOLD")
-        badge_box = RoundedRectangle(
-            corner_radius=0.09,
-            width=badge_text.width + 0.34,
-            height=0.38,
-            stroke_color=p["accent"],
-            stroke_width=1.4,
-            fill_color=p["surface"],
-            fill_opacity=0.95,
-        )
-        badge_text.move_to(badge_box.get_center())
-        badge_grp = VGroup(badge_box, badge_text).to_corner(UP + RIGHT, buff=0.38)
-
-        divider = Line(
-            start=[-6.7, 2.58, 0],
-            end=[6.7, 2.58, 0],
-            color=p["border"],
-            stroke_width=1.2,
-        )
-        accent_bar = Line(
-            start=[-6.7, 2.58, 0],
-            end=[-4.2, 2.58, 0],
-            color=p["accent"],
-            stroke_width=2.6,
-        )
-        items = [title_mob, badge_grp, divider, accent_bar]
+        items = [title_mob]
         if subtitle:
             sub_mob = Text(
                 textwrap.shorten(str(subtitle), width=76, placeholder="..."),
-                font_size=17,
+                font_size=20,
                 color=p["muted"],
             )
             if sub_mob.width > 12.2:
                 sub_mob.scale_to_fit_width(12.2)
-            sub_mob.next_to(title_mob, DOWN, buff=0.08, aligned_edge=LEFT)
+            sub_mob.next_to(title_mob, DOWN, buff=0.14, aligned_edge=LEFT)
             items.append(sub_mob)
 
         grp = VGroup(*items)
@@ -259,21 +177,13 @@ class ScalpelScene(Scene):
         if not citations:
             return None
         p = self.palette
-        label = "  |  ".join(str(c) for c in citations[:3])
-        txt = Text(f"Src: {label}", font_size=14, color=p["muted"])
-        if txt.width > 3.5:
-            txt.scale_to_fit_width(3.5)
-        box = RoundedRectangle(
-            corner_radius=0.08,
-            width=txt.width + 0.30,
-            height=0.36,
-            stroke_color=p["border"],
-            stroke_width=1.0,
-            fill_color=p["surface"],
-            fill_opacity=0.92,
-        )
-        txt.move_to(box.get_center())
-        grp = VGroup(box, txt).to_corner(DOWN + RIGHT, buff=0.26)
+        label = ", ".join(str(c).strip("[]") for c in citations[:3])
+        txt = Text(label, font_size=18, color=p["accent"])
+        if txt.width > 3.4:
+            txt.scale_to_fit_width(3.4)
+        rule = Line(txt.get_corner(DOWN + LEFT), txt.get_corner(DOWN + RIGHT), color=p["accent"], stroke_width=1.2)
+        rule.shift(DOWN * 0.06)
+        grp = VGroup(txt, rule).move_to([6.6, -3.42, 0.0], aligned_edge=RIGHT)
         self._footer_group = grp
         self._run(FadeIn(grp), run_time=0.28)
         return grp
@@ -297,80 +207,57 @@ class ScalpelScene(Scene):
         self,
         left: dict,
         right: dict,
-        transform_label: str = "Core Shift",
+        transform_label: str = "",
         beats: list[str] | None = None,
         beat_durations: list[float] | None = None,
     ) -> VGroup:
         """Left Bottleneck vs Right Breakthrough animated split comparison."""
         p = self.palette
 
-        def _make_panel(spec: dict, x_pos: float, border_col: str, badge_col: str):
-            w = 4.65
+        def _make_panel(spec: dict, x_pos: float, head_col: str):
+            w = 5.3
             h = 3.25
-            card = RoundedRectangle(
-                corner_radius=0.14,
-                width=w,
-                height=h,
-                stroke_color=border_col,
-                stroke_width=2.2,
-                fill_color=p["surface"],
-                fill_opacity=0.96,
-            ).move_to([x_pos, 0.10, 0.0])
-
-            b_txt = str(spec.get("badge") or "State")[:16].upper()
-            badge_t = Text(b_txt, font_size=14, color=badge_col, weight="BOLD")
-            badge_b = RoundedRectangle(
-                corner_radius=0.07,
-                width=badge_t.width + 0.28,
-                height=0.32,
-                stroke_color=badge_col,
-                stroke_width=1.2,
-                fill_color=p["bg"],
-                fill_opacity=0.95,
-            )
-            badge_t.move_to(badge_b.get_center())
-            badge_g = VGroup(badge_b, badge_t).move_to(card.get_top() + DOWN * 0.36)
-
+            # Invisible frame: it only gives the column its size and place.
+            card = Rectangle(width=w, height=h, stroke_width=0, fill_opacity=0).move_to([x_pos, 0.10, 0.0])
             head = Text(
-                textwrap.shorten(str(spec.get("heading", "Approach")), width=24, placeholder=".."),
-                font_size=23,
-                color=p["text"],
+                textwrap.shorten(str(spec.get("heading", "Approach")), width=28, placeholder=".."),
+                font_size=26,
+                color=head_col,
                 weight="BOLD",
             )
-            if head.width > w - 0.55:
-                head.scale_to_fit_width(w - 0.55)
-            head.next_to(badge_g, DOWN, buff=0.22)
+            if head.width > w:
+                head.scale_to_fit_width(w)
+            head.move_to(card.get_corner(UP + LEFT) + DOWN * 0.3, aligned_edge=LEFT)
 
             item_rows = []
             for raw_it in (spec.get("items") or [])[:3]:
-                wrapped = textwrap.fill(str(raw_it).strip(), width=28)
-                t_it = Text(f"- {wrapped}", font_size=17, color=p["muted"], line_spacing=1.12)
-                if t_it.width > w - 0.65:
-                    t_it.scale_to_fit_width(w - 0.65)
+                wrapped = textwrap.fill(str(raw_it).strip(), width=34)
+                t_it = Text(wrapped, font_size=20, color=p["text"], line_spacing=1.12)
+                if t_it.width > w:
+                    t_it.scale_to_fit_width(w)
                 item_rows.append(t_it)
 
-            items_grp = VGroup(*item_rows).arrange(DOWN, aligned_edge=LEFT, buff=0.20) if item_rows else VGroup()
-            if items_grp.height > 1.75:
-                items_grp.scale_to_fit_height(1.75)
+            items_grp = VGroup(*item_rows).arrange(DOWN, aligned_edge=LEFT, buff=0.26) if item_rows else VGroup()
+            if items_grp.height > 2.4:
+                items_grp.scale_to_fit_height(2.4)
             if len(items_grp) > 0:
-                items_grp.next_to(head, DOWN, buff=0.26)
-                items_grp.set_x(x_pos)
+                items_grp.next_to(head, DOWN, buff=0.30, aligned_edge=LEFT)
 
-            return VGroup(card, badge_g, head, items_grp), card
+            return VGroup(card, head, items_grp), head
 
-        left_grp, left_card = _make_panel(left or {}, -3.55, p["warn"], p["warn"])
-        right_grp, right_card = _make_panel(right or {}, 3.55, p["accent"], p["good"])
+        left_grp, left_card = _make_panel(left or {}, -3.95, p["muted"])
+        right_grp, right_card = _make_panel(right or {}, 3.95, p["accent"])
 
         bridge_arrow = Arrow(
-            start=[-1.05, 0.10, 0.0],
-            end=[1.05, 0.10, 0.0],
+            start=[-0.85, 0.10, 0.0],
+            end=[0.85, 0.10, 0.0],
             buff=0.06,
             color=p["accent"],
             stroke_width=3.5,
             max_tip_length_to_length_ratio=0.22,
         )
         t_lbl = Text(
-            textwrap.shorten(transform_label or "Shift", width=18, placeholder=".."),
+            textwrap.shorten(transform_label, width=18, placeholder="..") or " ",
             font_size=16,
             color=p["accent"],
             weight="BOLD",
@@ -417,7 +304,7 @@ class ScalpelScene(Scene):
         boxes = []
 
         for idx, nd in enumerate(capped):
-            lbl = textwrap.shorten(str(nd.get("label", "Stage")), width=18, placeholder="..")
+            lbl = "\n".join(textwrap.wrap(str(nd.get("label", "Stage")), width=17)[:4])
             sub = textwrap.shorten(str(nd.get("sublabel", "")), width=22, placeholder="..")
             t_lbl = Text(lbl, font_size=19, color=p["text"], weight="BOLD")
             if sub:
@@ -425,14 +312,12 @@ class ScalpelScene(Scene):
                 inner = VGroup(t_lbl, t_sub).arrange(DOWN, buff=0.10)
             else:
                 inner = VGroup(t_lbl)
-            box = RoundedRectangle(
-                corner_radius=0.12,
-                width=max(2.25, inner.width + 0.40),
-                height=max(1.30, inner.height + 0.42),
-                stroke_color=p["border"],
-                stroke_width=2.0,
+            box = Rectangle(
+                width=max(2.5, inner.width + 0.44),
+                height=max(1.7, inner.height + 0.5),
+                stroke_width=0,
                 fill_color=p["surface"],
-                fill_opacity=0.96,
+                fill_opacity=1,
             )
             inner.move_to(box.get_center())
             card = VGroup(box, inner)
@@ -440,9 +325,9 @@ class ScalpelScene(Scene):
             boxes.append(box)
             node_mobs[str(nd.get("id", idx))] = card
 
-        row_group = VGroup(*cards).arrange(RIGHT, buff=0.82)
-        if row_group.width > 12.2:
-            row_group.scale_to_fit_width(12.2)
+        row_group = VGroup(*cards).arrange(RIGHT, buff=0.72)
+        if row_group.width > 13.2:
+            row_group.scale_to_fit_width(13.2)
         row_group.move_to([0.0, y_center, 0.0])
 
         arrows = []
@@ -516,23 +401,16 @@ class ScalpelScene(Scene):
         if not equations:
             return None
         p = self.palette
-        eq_mobs = [self.safe_math(eq, font_size=38, max_width=11.0) for eq in equations[:2]]
+        eq_mobs = [self.safe_math(eq, font_size=46, max_width=12.0) for eq in equations[:2]]
         stack = VGroup(*eq_mobs).arrange(DOWN, buff=0.35)
-        frame = RoundedRectangle(
-            corner_radius=0.14,
-            width=min(12.2, max(6.4, stack.width + 0.9)),
-            height=min(2.6, stack.height + 0.65),
-            stroke_color=p["accent"],
-            stroke_width=2.0,
-            fill_color=p["surface"],
-            fill_opacity=0.95,
-        )
+        # Invisible frame, used only to centre and highlight the equation.
+        frame = Rectangle(width=stack.width + 0.6, height=stack.height + 0.5, stroke_width=0, fill_opacity=0)
         stack.move_to(frame.get_center())
         eq_box = VGroup(frame, stack).move_to([0.0, 0.85 if steps else 0.20, 0.0])
 
         if beats and len(beats) > 0:
             self.show_beat_caption(beats[0])
-        self._run(FadeIn(frame, scale=0.96), run_time=0.4)
+        self.add(frame)
         for eq_m in eq_mobs:
             self._run(Write(eq_m), run_time=1.15)
         self._run(Circumscribe(eq_box, color=p["accent"], buff=0.05), run_time=0.75)
@@ -546,14 +424,8 @@ class ScalpelScene(Scene):
                 t_sym = Text(sym, font_size=21, color=p["accent"], weight="BOLD")
                 t_mean = Text(meaning, font_size=16, color=p["text"], line_spacing=1.12)
                 inner = VGroup(t_sym, t_mean).arrange(DOWN, buff=0.12)
-                cbox = RoundedRectangle(
-                    corner_radius=0.10,
-                    width=max(3.1, inner.width + 0.46),
-                    height=max(1.25, inner.height + 0.36),
-                    stroke_color=p["border"],
-                    stroke_width=1.6,
-                    fill_color=p["surface"],
-                    fill_opacity=0.94,
+                cbox = Rectangle(
+                    width=max(3.4, inner.width + 0.3), height=inner.height + 0.3, stroke_width=0, fill_opacity=0
                 )
                 inner.move_to(cbox.get_center())
                 step_cards.append(VGroup(cbox, inner))
@@ -602,12 +474,12 @@ class ScalpelScene(Scene):
         for r in range(rows):
             for c in range(cols):
                 is_hot = (r, c) in hot_indices
-                fill_col = p["accent"] if (mode == "quantize" and is_hot) else (
+                fill_col = p["text"] if (mode == "quantize" and is_hot) else (
                     p["cool"] if (mode in ("tile", "attention") and (r == c or c == r + 1)) else p["bar_muted"]
                 )
                 sq = Square(
                     side_length=cell_size,
-                    stroke_color=p["accent"] if is_hot and mode == "quantize" else p["border"],
+                    stroke_color=p["text"] if is_hot and mode == "quantize" else p["border"],
                     stroke_width=1.6,
                     fill_color=fill_col,
                     fill_opacity=0.88 if is_hot else 0.55,
@@ -743,7 +615,7 @@ class ScalpelScene(Scene):
         dots = []
         for idx, ser in enumerate(raw_series[:3]):
             is_hi = bool(ser.get("highlight", idx > 0))
-            col = p["good"] if is_hi else p["accent"]
+            col = p["good"] if is_hi else p["muted"]
             graph = axes.plot(_curve_fn(str(ser.get("kind", "linear"))), x_range=[0.2, 9.6], color=col, stroke_width=4.0 if is_hi else 3.0)
             lbl = Text(str(ser.get("label", f"Series {idx+1}"))[:22], font_size=16, color=col, weight="BOLD" if is_hi else "NORMAL")
             dot = Dot(point=graph.get_start(), radius=0.08, color=col)
@@ -782,36 +654,22 @@ class ScalpelScene(Scene):
         """Sleek spotlighted verdict cards + final bottom-line banner."""
         p = self.palette
         cards = []
-        for idx, pt in enumerate((points or [])[:3], start=1):
-            num = Text(f"0{idx}", font_size=20, color=p["accent"], weight="BOLD")
-            txt = Text(textwrap.fill(str(pt).strip(), width=54), font_size=19, color=p["text"], line_spacing=1.15)
-            if txt.width > 10.0:
-                txt.scale_to_fit_width(10.0)
-            txt.next_to(num, RIGHT, buff=0.30)
-            inner = VGroup(num, txt)
-            box = RoundedRectangle(
-                corner_radius=0.10,
-                width=11.6,
-                height=max(0.76, inner.height + 0.30),
-                stroke_color=p["border"],
-                stroke_width=1.6,
-                fill_color=p["surface"],
-                fill_opacity=0.94,
-            )
-            inner.move_to(box, aligned_edge=LEFT).shift(RIGHT * 0.32)
-            cards.append(VGroup(box, inner))
+        for pt in (points or [])[:3]:
+            txt = Text(textwrap.fill(str(pt).strip(), width=66), font_size=26, color=p["text"], line_spacing=1.1)
+            if txt.width > 13.0:
+                txt.scale_to_fit_width(13.0)
+            cards.append(VGroup(txt))
 
-        stack = VGroup(*cards).arrange(DOWN, buff=0.22)
+        stack = VGroup(*cards).arrange(DOWN, aligned_edge=LEFT, buff=0.42)
         if stack.height > 2.9:
             stack.scale_to_fit_height(2.9)
-        stack.move_to([0.0, 0.45 if callout else 0.15, 0.0])
+        stack.move_to([-6.6, 0.55 if callout else 0.15, 0.0], aligned_edge=LEFT)
 
         if beats and len(beats) > 0:
             self.show_beat_caption(beats[0])
         for card in cards:
             self._run(FadeIn(card, shift=RIGHT * 0.2), run_time=0.55)
-            self._run(Indicate(card, color=p["accent"], scale_factor=1.02), run_time=0.35)
-        self._hold_beat_until(0, beat_durations, idle_target=cards[-1] if cards else None)
+        self._hold_beat_until(0, beat_durations)
 
         banner = None
         if callout:
@@ -819,7 +677,7 @@ class ScalpelScene(Scene):
                 self.show_beat_caption(beats[1])
             banner = self.animate_callout(callout, y_pos=-1.82)
             if banner is not None:
-                self._run(Circumscribe(banner, color=p["good"], buff=0.05), run_time=0.75)
+                self._run(Indicate(banner[1], color=p["good"], scale_factor=1.02), run_time=0.75)
         self._hold_beat_until(1, beat_durations, idle_target=banner or (cards[-1] if cards else None))
         return VGroup(stack, banner) if banner is not None else stack
 
@@ -834,9 +692,9 @@ class ScalpelScene(Scene):
             return None
         p = self.palette
         rows = []
-        for idx, pt in enumerate(points[:4], start=1):
+        for pt in points[:4]:
             wrapped = textwrap.fill(str(pt).strip(), width=58)
-            bullet_dot = Text(f"0{idx}", font_size=18, color=p["accent"], weight="BOLD")
+            bullet_dot = Dot(radius=0.05, color=p["accent"])
             body = Text(wrapped, font_size=22, color=p["text"], line_spacing=1.15)
             body.next_to(bullet_dot, RIGHT, buff=0.24, aligned_edge=UP)
             rows.append(VGroup(bullet_dot, body))
@@ -888,6 +746,8 @@ class ScalpelScene(Scene):
             ).move_to([0.0, 2.15, 0.0])
             self._run(FadeIn(title_mob), run_time=0.3)
 
+        # With nothing singled out, every bar gets the main colour.
+        any_hi = any(it.get("highlight") for it in capped)
         bar_rows = []
         max_bar_width = 6.0
         for it in capped:
@@ -895,10 +755,10 @@ class ScalpelScene(Scene):
             val = float(it.get("value", 0.0))
             unit = str(it.get("unit", ""))
             is_hi = bool(it.get("highlight", False))
-            bar_color = p["good"] if is_hi else p["bar_muted"]
+            bar_color = p["good"] if is_hi or not any_hi else p["bar_muted"]
             bar_w = max(0.25, (abs(val) / max_val) * max_bar_width)
 
-            lbl_mob = Text(lbl, font_size=19, color=p["text"] if is_hi else p["muted"], weight="BOLD" if is_hi else "NORMAL")
+            lbl_mob = Text(lbl, font_size=19, color=p["text"] if is_hi or not any_hi else p["muted"], weight="BOLD" if is_hi else "NORMAL")
             lbl_box = RoundedRectangle(width=3.2, height=0.42, stroke_opacity=0, fill_opacity=0)
             lbl_mob.move_to(lbl_box.get_right(), aligned_edge=RIGHT)
 
@@ -950,21 +810,12 @@ class ScalpelScene(Scene):
         if not text:
             return None
         p = self.palette
-        wrapped = textwrap.fill(str(text).strip(), width=72)
-        txt = Text(wrapped, font_size=18, color=p["text"])
-        if txt.width > 11.2:
-            txt.scale_to_fit_width(11.2)
-        box = RoundedRectangle(
-            corner_radius=0.10,
-            width=min(12.0, txt.width + 0.65),
-            height=txt.height + 0.34,
-            stroke_color=p["accent"],
-            stroke_width=1.8,
-            fill_color=p["surface"],
-            fill_opacity=0.94,
-        )
-        txt.move_to(box.get_center())
-        grp = VGroup(box, txt).move_to([0.0, y_pos, 0.0])
+        txt = Text(textwrap.fill(str(text).strip(), width=78), font_size=22, color=p["text"])
+        if txt.width > 12.6:
+            txt.scale_to_fit_width(12.6)
+        bar = Rectangle(width=0.07, height=txt.height + 0.2, stroke_width=0, fill_color=p["accent"], fill_opacity=1)
+        txt.next_to(bar, RIGHT, buff=0.24)
+        grp = VGroup(bar, txt).move_to([-6.6, y_pos, 0.0], aligned_edge=LEFT)
         self._run(FadeIn(grp, shift=UP * 0.1), run_time=0.45)
         return grp
 
@@ -1004,7 +855,7 @@ def _resolve_visual_kind(scene: StoryboardScene) -> str:
 
 def synthesize_template_scene_code(
     scene: StoryboardScene,
-    style_preset: StylePreset = "arxiv_obsidian",
+    style_preset: StylePreset = "light",
     target_duration_sec: float | None = None,
     beat_durations: list[float] | None = None,
 ) -> str:
@@ -1028,7 +879,7 @@ def synthesize_template_scene_code(
         f"    STYLE_PRESET = {repr(style_preset)}",
         "",
         "    def construct(self) -> None:",
-        f"        self.add_header({repr(scene.title)}, badge={repr(scene.beat_type.upper())}, subtitle={repr(scene.subtitle)})",
+        f"        self.add_header({repr(scene.title)}, subtitle={repr(scene.subtitle)})",
         f"        self.add_citation_footer({repr(list(scene.citations))})",
     ]
 
@@ -1036,7 +887,7 @@ def synthesize_template_scene_code(
     if kind == "concept_split" and v.concept_split is not None:
         left_d = v.concept_split.left.model_dump()
         right_d = v.concept_split.right.model_dump()
-        t_lbl = v.concept_split.transform_label or "Core Shift"
+        t_lbl = v.concept_split.transform_label
         lines.append(
             f"        self.animate_concept_split({repr(left_d)}, {repr(right_d)}, transform_label={repr(t_lbl)}, beats={repr(beat_texts)}, beat_durations={repr(b_durs)})"
         )

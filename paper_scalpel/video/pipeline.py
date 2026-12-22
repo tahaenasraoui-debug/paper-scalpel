@@ -19,8 +19,13 @@ from paper_scalpel.video.schema import (
     RenderEvent,
     RenderResult,
     SceneRenderReport,
+    StoryboardScene,
     VideoStoryboard,
 )
+
+
+def _scene_name(scene: StoryboardScene) -> str:
+    return f"“{scene.title}”"
 
 
 class VideoPipeline:
@@ -64,7 +69,7 @@ class VideoPipeline:
                     step="narration",
                     status="info",
                     progress=0.05,
-                    message=f"Synthesizing narration tracks ({cfg.tts_mode} mode) for {total_scenes} scenes...",
+                    message=f"Preparing the narration for {total_scenes} scenes.",
                 )
             )
             audio_results: list[SceneAudioResult] = []
@@ -77,7 +82,7 @@ class VideoPipeline:
                             status="warning",
                             scene_id=sc.scene_id,
                             progress=0.05 + 0.10 * (idx / total_scenes),
-                            message=f"{sc.scene_id}: {ares.warning}",
+                            message=f"{_scene_name(sc)}: {ares.warning}",
                         )
                     )
                 audio_results.append(ares)
@@ -117,7 +122,7 @@ class VideoPipeline:
                 reports.append(report)
 
                 if not res.ok or res.mp4_path is None:
-                    err_msg = f"Scene {sc.scene_id} failed to render: {res.error_summary}"
+                    err_msg = f"Could not render {_scene_name(sc)}: {res.error_summary}"
                     _emit(
                         RenderEvent(
                             step="render_scene",
@@ -145,7 +150,7 @@ class VideoPipeline:
                         status="success",
                         scene_id=sc.scene_id,
                         progress=0.18 + 0.65 * (idx / total_scenes),
-                        message=f"Rendered & synced {sc.scene_id} ({ares.duration_sec:.1f}s).",
+                        message=f"Finished {_scene_name(sc)}.",
                         code=final_code,
                     )
                 )
@@ -156,7 +161,7 @@ class VideoPipeline:
                     step="compose",
                     status="info",
                     progress=0.90,
-                    message="Concatenating scenes and packaging editable Manim Python bundle...",
+                    message="Joining the scenes.",
                 )
             )
             VideoComposer.concat_scenes(
@@ -177,7 +182,7 @@ class VideoPipeline:
                     step="complete",
                     status="success",
                     progress=1.0,
-                    message=f"Master video ready ({total_dur:.1f}s): {out_mp4.name}",
+                    message=f"The video is ready. It is {total_dur:.0f} seconds long.",
                 )
             )
 

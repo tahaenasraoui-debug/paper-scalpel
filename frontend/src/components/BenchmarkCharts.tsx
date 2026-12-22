@@ -1,92 +1,77 @@
 import React, { useState } from "react";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Legend,
-} from "recharts";
-import type { BenchmarkChart } from "../types";
+import type { BenchmarkChart, HighlightTarget } from "../types";
 
 interface BenchmarkChartsProps {
   charts: BenchmarkChart[];
+  onOpen: (target: HighlightTarget) => void;
 }
 
-const CHART_PALETTE = ["#ef4444", "#e5e7eb", "#f59e0b", "#71717a", "#b31b1b"];
+/** One column of one table at a time: columns often use different units, so they never share an axis. */
+export const BenchmarkCharts: React.FC<BenchmarkChartsProps> = ({ charts, onOpen }) => {
+  const [tableIdx, setTableIdx] = useState(0);
+  const [metricName, setMetricName] = useState("");
 
-export const BenchmarkCharts: React.FC<BenchmarkChartsProps> = ({ charts }) => {
-  const [selectedIdx, setSelectedIdx] = useState(0);
-
-  if (!charts.length) {
-    return (
-      <div className="p-6 text-center text-sm text-muted border border-border rounded-md bg-canvas/50">
-        No numeric benchmark tables could be plotted automatically for this paper.
-      </div>
-    );
-  }
-
-  const chart = charts[Math.min(selectedIdx, charts.length - 1)];
+  const chart = charts[Math.min(tableIdx, charts.length - 1)];
+  const metric = chart.metric_columns.includes(metricName) ? metricName : chart.metric_columns[0];
+  const rows = chart.rows.filter((r) => typeof r[metric] === "number") as Array<Record<string, number | string>>;
+  const max = Math.max(...rows.map((r) => Math.abs(Number(r[metric])))) || 1;
+  const field = "mt-1 block w-full h-10 px-2.5 rounded border border-muted/70 bg-surface text-ink";
+  const tableName = (c: BenchmarkChart) => c.caption.match(/^\W*(Table\s+[A-Z]?\.?\d+)/i)?.[1] ?? `Page ${c.page_number}`;
 
   return (
-    <div className="space-y-3 p-4 rounded-lg border border-border bg-canvas/60">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold text-ink">{chart.caption}</h3>
-          <p className="text-sm text-muted">
-            {chart.table_id} · Page {chart.page_number || "N/A"} · {chart.metric_columns.length} numeric metrics
-          </p>
-        </div>
-        {charts.length > 1 && (
-          <select
-            value={selectedIdx}
-            onChange={(e) => setSelectedIdx(Number(e.target.value))}
-            className="px-2.5 py-1 rounded border border-border bg-surface text-sm text-ink"
-          >
-            {charts.map((c, idx) => (
-              <option key={c.table_id} value={idx}>
-                {c.table_id} (p.{c.page_number || "?"})
+    <section>
+      <div className="grid sm:grid-cols-2 gap-4">
+        <label className="text-muted">
+          Table
+          <select value={tableIdx} onChange={(e) => setTableIdx(Number(e.target.value))} className={field}>
+            {charts.map((c, i) => (
+              <option key={c.table_id} value={i}>
+                {tableName(c)}
               </option>
             ))}
           </select>
-        )}
+        </label>
+        <label className="text-muted">
+          Column
+          <select value={metric} onChange={(e) => setMetricName(e.target.value)} className={field}>
+            {chart.metric_columns.map((m) => (
+              <option key={m}>{m}</option>
+            ))}
+          </select>
+        </label>
       </div>
 
-      <div className="h-72 w-full">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={chart.rows} margin={{ top: 10, right: 20, left: 4, bottom: 20 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-            <XAxis
-              dataKey="label"
-              tick={{ fill: "var(--muted)", fontSize: 11 }}
-              axisLine={{ stroke: "var(--border)" }}
-            />
-            <YAxis
-              tick={{ fill: "var(--muted)", fontSize: 11 }}
-              axisLine={{ stroke: "var(--border)" }}
-            />
-            <Tooltip
-              contentStyle={{
-                backgroundColor: "var(--surface)",
-                borderColor: "var(--border)",
-                color: "var(--text)",
-                fontSize: "12px",
-              }}
-            />
-            <Legend wrapperStyle={{ fontSize: "11px" }} />
-            {chart.metric_columns.slice(0, 4).map((col, idx) => (
-              <Bar
-                key={col}
-                dataKey={col}
-                fill={CHART_PALETTE[idx % CHART_PALETTE.length]}
-                radius={[4, 4, 0, 0]}
+      <h2 className="mt-8 text-xl font-semibold">{metric}</h2>
+      <p className="mt-1 text-muted">
+        {chart.caption}{" "}
+        <button
+          type="button"
+          onClick={() => onOpen({ kind: "pdf", ref: tableName(chart), page: chart.page_number })}
+          className="mark"
+        >
+          Page {chart.page_number}
+        </button>
+      </p>
+
+      <dl className="mt-6 grid gap-x-4 gap-y-2 items-center" style={{ gridTemplateColumns: "minmax(5rem, auto) 1fr" }}>
+        {rows.map((row, i) => (
+          <React.Fragment key={i}>
+            <dt className="max-w-[14rem] truncate" title={String(row.label)}>
+              {row.label}
+            </dt>
+            <dd className="flex items-center gap-2.5">
+              <span
+                className="h-5 bg-primary rounded-r"
+                style={{ width: `${(Math.abs(Number(row[metric])) / max) * 82}%` }}
               />
-            ))}
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
-    </div>
+              <span className="tabular-nums">{row[metric]}</span>
+            </dd>
+          </React.Fragment>
+        ))}
+      </dl>
+      <p className="mt-6 text-muted">
+        Values as printed in the paper. Whether higher or lower is better depends on the column.
+      </p>
+    </section>
   );
 };

@@ -342,8 +342,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_vid.add_argument("--voice", default="en-US-AndrewNeural")
     p_vid.add_argument(
         "--style",
-        default="arxiv_obsidian",
-        choices=["arxiv_obsidian", "3b1b_dark", "chalkboard", "paper_light"],
+        default="light",
+        choices=["light", "dark"],
     )
     p_vid.add_argument("--duration", type=int, default=120)
     p_vid.add_argument("--burn-subtitles", action="store_true")

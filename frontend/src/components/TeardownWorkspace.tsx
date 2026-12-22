@@ -21,11 +21,21 @@ const CitationCheck: React.FC<{ report: VerificationReport; onOpen: (t: Highligh
   report,
   onOpen,
 }) => {
+  const unsourced = report.unsourced?.length ?? 0;
+  const unsourcedLine = unsourced > 0 && (
+    <p className="mt-1 text-muted">
+      {plural(unsourced, "number has", "numbers have")} <span className="mark-unsourced">no citation</span>, so{" "}
+      {unsourced === 1 ? "it wasn’t" : "they weren’t"} checked.
+    </p>
+  );
   if (report.references_total === 0)
     return (
-      <p className="py-4 text-muted">
-        The model cited no sections, tables or figures here, so nothing could be checked.
-      </p>
+      <div className="py-4">
+        <p className="text-muted">
+          The model cited no sections, tables or figures here, so nothing could be checked.
+        </p>
+        {unsourcedLine}
+      </div>
     );
   const missing = report.items.filter((i) => i.status === "missing");
   const check = report.items.filter((i) => i.status === "check");
@@ -44,6 +54,7 @@ const CitationCheck: React.FC<{ report: VerificationReport; onOpen: (t: Highligh
           `, and ${report.numbers_found} of ${plural(report.numbers_total, "number")} appear in the source cited for them`}
         .
       </p>
+      {unsourcedLine}
       {missing.length + check.length > 0 && (
         <ul className="mt-4 space-y-2.5">
           {[...missing, ...check].map((item, i) => {
@@ -268,7 +279,7 @@ export const TeardownWorkspace: React.FC<TeardownWorkspaceProps> = ({
 
         {showCharts ? (
           <div className="mt-6">
-            <BenchmarkCharts charts={paper.benchmarks} />
+            <BenchmarkCharts charts={paper.benchmarks} onOpen={onCitationClick} />
           </div>
         ) : currentRecord?.content || running ? (
           <>
