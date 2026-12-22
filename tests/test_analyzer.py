@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 from unittest.mock import MagicMock, patch
 
-from analyzer import AnalysisModule, PaperAnalyzer
-from llm_engine import ExecutionStrategy, HybridLLMEngine, LLMConfig, ProviderMode
-from parser import ExtractedTable, ParsedPaper, estimate_tokens
+from paper_scalpel.analyzer import AnalysisModule, PaperAnalyzer
+from paper_scalpel.llm_engine import ExecutionStrategy, HybridLLMEngine, LLMConfig, ProviderMode
+from paper_scalpel.models import ExtractedTable, ParsedPaper
+from paper_scalpel.parser import estimate_tokens
 
 
 def _build_sample_paper(scale: int = 1) -> ParsedPaper:
@@ -77,7 +78,7 @@ def _make_engine(
         max_output_tokens=max_output_tokens,
         execution_strategy=strategy,
     )
-    with patch("llm_engine.OpenAI"):
+    with patch("paper_scalpel.llm_engine.OpenAI"):
         return HybridLLMEngine(cfg)
 
 

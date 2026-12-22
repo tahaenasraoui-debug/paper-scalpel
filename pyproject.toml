@@ -30,17 +30,13 @@ video = [
     "manim>=0.19.0,<0.20.0",
     "edge-tts>=6.1.12",
 ]
-legacy-ui = [
-    "streamlit==1.42.0",
-]
 dev = [
     "pytest>=8.0.0",
     "ruff>=0.8.0",
     "httpx>=0.28.0",
-    "streamlit==1.42.0",
 ]
 all = [
-    "paper-scalpel[server,video,legacy-ui]",
+    "paper-scalpel[server,video]",
 ]
 
 [project.scripts]

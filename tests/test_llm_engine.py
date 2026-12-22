@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from llm_engine import (
+from paper_scalpel.llm_engine import (
     ExecutionStrategy,
     HybridLLMEngine,
     LLMConfig,
@@ -27,7 +27,7 @@ def test_llm_config_is_local_and_strategy_resolution() -> None:
         num_ctx=16384,
     )
     assert local_cfg.is_local is True
-    with patch("llm_engine.OpenAI"):
+    with patch("paper_scalpel.llm_engine.OpenAI"):
         engine = HybridLLMEngine(local_cfg)
     assert engine.resolve_execution_strategy(paper_tokens=2000) == ExecutionStrategy.SECTION_ROUTED
 
@@ -39,7 +39,7 @@ def test_llm_config_is_local_and_strategy_resolution() -> None:
         num_ctx=128000,
     )
     assert cloud_cfg.is_local is False
-    with patch("llm_engine.OpenAI"):
+    with patch("paper_scalpel.llm_engine.OpenAI"):
         cloud_engine = HybridLLMEngine(cloud_cfg)
     assert cloud_engine.resolve_execution_strategy(paper_tokens=15000) == ExecutionStrategy.FULL_CONTEXT
     assert cloud_engine.resolve_execution_strategy(paper_tokens=100000) == ExecutionStrategy.SECTION_ROUTED
@@ -50,7 +50,7 @@ def test_llm_config_is_local_and_strategy_resolution() -> None:
         model_name="qwen2.5:7b-instruct",
         execution_strategy=ExecutionStrategy.FULL_CONTEXT,
     )
-    with patch("llm_engine.OpenAI"):
+    with patch("paper_scalpel.llm_engine.OpenAI"):
         explicit_engine = HybridLLMEngine(explicit_cfg)
     assert explicit_engine.resolve_execution_strategy(paper_tokens=50000) == ExecutionStrategy.FULL_CONTEXT
 
@@ -70,7 +70,7 @@ def test_deepseek_r1_reasoning_content_separated_from_final_output() -> None:
         _make_chunk(content="Memory bandwidth limits decoding [Sec. 3.1]."),
     ]
 
-    with patch("llm_engine.OpenAI") as mock_openai:
+    with patch("paper_scalpel.llm_engine.OpenAI") as mock_openai:
         mock_client = MagicMock()
         mock_client.chat.completions.create.return_value = iter(mock_chunks)
         mock_openai.return_value = mock_client
@@ -111,7 +111,7 @@ def test_stream_completion_events_yields_tagged_channels_and_max_tokens_override
         _make_chunk(content="Final answer"),
     ]
 
-    with patch("llm_engine.OpenAI") as mock_openai:
+    with patch("paper_scalpel.llm_engine.OpenAI") as mock_openai:
         mock_client = MagicMock()
         mock_client.chat.completions.create.return_value = iter(mock_chunks)
         mock_openai.return_value = mock_client
@@ -142,7 +142,7 @@ def test_stream_completion_resets_reasoning_between_calls() -> None:
         api_key="sk-test",
     )
 
-    with patch("llm_engine.OpenAI") as mock_openai:
+    with patch("paper_scalpel.llm_engine.OpenAI") as mock_openai:
         mock_client = MagicMock()
         mock_client.chat.completions.create.side_effect = [
             iter([_make_chunk(reasoning_content="old thought"), _make_chunk(content="first")]),
@@ -164,7 +164,7 @@ def test_stream_completion_wraps_errors_in_runtime_error() -> None:
         base_url="http://localhost:11434/v1",
         model_name="qwen2.5:7b-instruct",
     )
-    with patch("llm_engine.OpenAI") as mock_openai:
+    with patch("paper_scalpel.llm_engine.OpenAI") as mock_openai:
         mock_client = MagicMock()
         mock_client.chat.completions.create.side_effect = ValueError("boom")
         mock_openai.return_value = mock_client
@@ -175,7 +175,7 @@ def test_stream_completion_wraps_errors_in_runtime_error() -> None:
 
 
 def test_check_endpoint_and_list_models() -> None:
-    with patch("llm_engine.OpenAI") as mock_openai:
+    with patch("paper_scalpel.llm_engine.OpenAI") as mock_openai:
         mock_client = MagicMock()
         mock_client.models.list.return_value = SimpleNamespace(
             data=[SimpleNamespace(id="z-model"), SimpleNamespace(id="a-model")]
@@ -187,7 +187,7 @@ def test_check_endpoint_and_list_models() -> None:
         assert models == ["a-model", "z-model"]
         assert "2 models" in msg
 
-    with patch("llm_engine.OpenAI", side_effect=OSError("connection refused")):
+    with patch("paper_scalpel.llm_engine.OpenAI", side_effect=OSError("connection refused")):
         ok, models, msg = HybridLLMEngine.check_endpoint_and_list_models("http://localhost:11434/v1")
         assert ok is False
         assert models == []
@@ -207,7 +207,7 @@ def test_local_404_error_suggests_available_models() -> None:
     resp = httpx.Response(404, request=req)
     err_404 = APIStatusError("model not found", response=resp, body=None)
 
-    with patch("llm_engine.OpenAI") as mock_openai:
+    with patch("paper_scalpel.llm_engine.OpenAI") as mock_openai:
         mock_client = MagicMock()
         mock_client.chat.completions.create.side_effect = err_404
         mock_client.models.list.return_value = SimpleNamespace(
