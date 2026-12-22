@@ -43,6 +43,11 @@ def roman_to_int(text: str) -> int | None:
     return total
 
 
+def format_section(key: SectionKey) -> str:
+    """(102, 1) -> 'B.1'."""
+    return ".".join(str(n) if n < 100 else chr(ord("A") + n - 101) for n in key)
+
+
 def normalize_ref(ref: str) -> str:
     """Canonical form of a table, figure or equation label: 'IV' -> '4', 'a.1' -> 'A1'."""
     clean = ref.strip().strip("().").upper()
@@ -150,6 +155,36 @@ class PaperIndex:
         return "\n".join(self.text[bounds[p] : bounds[p + 1]] for p in sorted(pages))
 
 
+def renumber_headings(markdown: str, page_texts: list[str]) -> str:
+    """
+    Gives numbered Markdown headings the numbers printed in the PDF. LaTeX sources can hold
+    sections the published paper does not, which shifts every later number.
+    """
+    printed = _find_headings("\n".join(page_texts))
+    if len(printed) < 3:
+        return markdown
+
+    def squash(title: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", title.lower())
+
+    remaining = [(squash(h.title), h.key) for h in printed]
+
+    def replace(match: re.Match[str]) -> str:
+        title = squash(match.group("title"))
+        for i, (candidate, key) in enumerate(remaining):
+            # A long title wraps in the PDF, so one side may be only the first line.
+            if min(len(candidate), len(title)) >= 4 and (
+                title.startswith(candidate) or candidate.startswith(title)
+            ):
+                del remaining[: i + 1]
+                return f"{match.group('hashes')} {format_section(key)}. {match.group('title')}"
+        return f"{match.group('hashes')} {match.group('title')}"
+
+    return re.sub(
+        rf"^(?P<hashes>#{{2,3}}) {_NUM}\. (?P<title>.+)$", replace, markdown, flags=re.MULTILINE
+    )
+
+
 def _captions(paper: ParsedPaper) -> str:
     return "\n".join(
         [f"{t.caption}\n{t.markdown}" for t in paper.tables] + [f.caption for f in paper.figures]
@@ -207,6 +242,9 @@ def _longest_chain(items: list[_Heading]) -> list[_Heading]:
                 continue
             if best[j] + gain > score:
                 score, parent = best[j] + gain, j
+        if item.key[0] > 100:
+            # "A Method That..." mid-paper reads like appendix A. On a tie, the later one is real.
+            score += i * 1e-6
         best.append(score)
         back.append(parent)
         if item.key not in leader or score > best[leader[item.key]]:

@@ -176,6 +176,18 @@ class StreamChunk:
     text: str
 
 
+def _to_ollama_message(message: dict[str, object]) -> dict[str, object]:
+    """Converts OpenAI-style text and image parts to Ollama's `content` plus `images`."""
+    content = message["content"]
+    if not isinstance(content, list):
+        return message
+    return {
+        "role": message["role"],
+        "content": "\n".join(p["text"] for p in content if p["type"] == "text"),
+        "images": [p["image_url"]["url"].split(",", 1)[-1] for p in content if p["type"] == "image_url"],
+    }
+
+
 def _strip_json_fences(raw: str) -> str:
     text = (raw or "").strip()
     m = re.search(r"```(?:json)?\s*\n(.*?)```", text, re.DOTALL | re.IGNORECASE)
@@ -204,8 +216,7 @@ class HybridLLMEngine:
             if config.api_key and config.api_key.strip()
             else "local-no-key-required"
         )
-        openai_cls = OpenAI
-        self.client = openai_cls(
+        self.client = OpenAI(
             base_url=config.base_url.strip(),
             api_key=effective_key,
             timeout=httpx.Timeout(300.0, connect=15.0),
@@ -233,13 +244,6 @@ class HybridLLMEngine:
         use_max_completion_tokens: bool = False,
         omit_temperature: bool = False,
     ) -> dict[str, object]:
-        extra_body: dict[str, object] = {}
-        if self.config.provider_mode == ProviderMode.LOCAL_OLLAMA or ":11434" in self.config.base_url:
-            extra_body["options"] = {
-                "num_ctx": int(self.config.num_ctx),
-                "temperature": float(self.config.temperature),
-            }
-
         effective_max_tokens = (
             int(max_tokens) if max_tokens is not None else int(self.config.max_output_tokens)
         )
@@ -255,9 +259,73 @@ class HybridLLMEngine:
         else:
             request_kwargs["max_tokens"] = effective_max_tokens
 
-        if extra_body:
-            request_kwargs["extra_body"] = extra_body
         return request_kwargs
+
+    @property
+    def _is_ollama(self) -> bool:
+        return (
+            self.config.provider_mode == ProviderMode.LOCAL_OLLAMA
+            or ":11434" in self.config.base_url
+        )
+
+    def _stream_ollama(
+        self, messages: list[dict[str, object]], max_tokens: int | None
+    ) -> Generator[StreamChunk, None, None]:
+        """
+        Streams from Ollama's own API. Its OpenAI-compatible endpoint ignores `num_ctx`
+        and silently cuts long prompts to the server default (often 4096 tokens).
+        """
+        url = re.sub(r"/v1/?$", "", self.config.base_url.strip()).rstrip("/") + "/api/chat"
+        payload = {
+            "model": self.config.model_name.strip(),
+            "messages": [_to_ollama_message(m) for m in messages],
+            "stream": True,
+            "options": {
+                "num_ctx": int(self.config.num_ctx),
+                "num_predict": int(max_tokens or self.config.max_output_tokens),
+                "temperature": float(self.config.temperature),
+            },
+        }
+        # Reading a long prompt on a small GPU can take many minutes before the first token.
+        timeout = httpx.Timeout(1800.0, connect=15.0)
+        try:
+            with httpx.stream("POST", url, json=payload, timeout=timeout) as resp:
+                if resp.status_code != 200:
+                    resp.read()
+                    raise RuntimeError(self._ollama_error(resp))
+                for line in resp.iter_lines():
+                    if not line.strip():
+                        continue
+                    data = json.loads(line)
+                    if data.get("error"):
+                        raise RuntimeError(f"Ollama error: {data['error']}")
+                    message = data.get("message") or {}
+                    if message.get("thinking"):
+                        yield StreamChunk(kind="reasoning", text=message["thinking"])
+                    if message.get("content"):
+                        yield StreamChunk(kind="content", text=message["content"])
+        except httpx.ConnectError as exc:
+            raise RuntimeError(
+                f"Cannot connect to Ollama at `{url}`. Check that `ollama serve` is running. "
+                f"Details: {exc}"
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise RuntimeError(f"Ollama request failed: {exc}") from exc
+
+    def _ollama_error(self, resp: httpx.Response) -> str:
+        detail = f"LLM API returned HTTP {resp.status_code}: {resp.text[:300]}"
+        return detail + self._available_models_hint() if resp.status_code == 404 else detail
+
+    def _available_models_hint(self) -> str:
+        ok, models, _ = self.check_endpoint_and_list_models(
+            self.config.base_url, self.config.api_key
+        )
+        if not ok or not models:
+            return ""
+        return (
+            f" | Available models on this server: {', '.join(models[:12])} "
+            "— select one in Settings (Detect Models)."
+        )
 
     def _create_with_reasoning_fallback(
         self,
@@ -304,6 +372,13 @@ class HybridLLMEngine:
             messages.extend(conversation_history)
         messages.append({"role": "user", "content": user_prompt})
 
+        if self._is_ollama:
+            for event in self._stream_ollama(messages, max_tokens):
+                if event.kind == "reasoning":
+                    self.last_reasoning_content += event.text
+                yield event
+            return
+
         try:
             response_stream = self._create_with_reasoning_fallback(
                 messages=messages,
@@ -333,18 +408,7 @@ class HybridLLMEngine:
         except APIStatusError as exc:
             detail = f"LLM API returned HTTP {exc.status_code}: {exc.message}"
             if exc.status_code == 404 and self.config.is_local:
-                try:
-                    ok, models, _ = self.check_endpoint_and_list_models(
-                        self.config.base_url, self.config.api_key
-                    )
-                    if ok and models:
-                        listed = ", ".join(models[:12])
-                        detail += (
-                            f" | Available models on this server: {listed} "
-                            f"— select one in Settings (Detect Models)."
-                        )
-                except Exception:
-                    pass
+                detail += self._available_models_hint()
             raise RuntimeError(detail) from exc
         except Exception as exc:
             raise RuntimeError(f"LLM inference error: {exc}") from exc
@@ -426,6 +490,10 @@ class HybridLLMEngine:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": content_parts},
         ]
+        if self._is_ollama:
+            return "".join(
+                ev.text for ev in self._stream_ollama(messages, max_tokens) if ev.kind == "content"
+            )
         try:
             resp = self._create_with_reasoning_fallback(
                 messages=messages,
@@ -451,8 +519,7 @@ class HybridLLMEngine:
         """Tests connectivity to the configured endpoint and returns sorted model IDs."""
         effective_key = api_key.strip() if api_key and api_key.strip() else "local-no-key-required"
         try:
-            openai_cls = OpenAI
-            client = openai_cls(
+            client = OpenAI(
                 base_url=base_url.strip(),
                 api_key=effective_key,
                 timeout=httpx.Timeout(8.0, connect=4.0),
