@@ -331,3 +331,11 @@ def test_coder_uses_templates_and_skips_the_model_without_isolation(
     assert render.call_args.kwargs["trusted"] is True
     assert report.used_fallback_template is True
     assert any("bubblewrap" in ev.message for ev in events)
+
+
+def test_section_titles_do_not_leak_into_draft_narration() -> None:
+    paper = _demo_paper()
+    paper.sections["Abstract"] = "## Abstract\n\nFoundation models are now very large. " + paper.sections["Abstract"]
+    board = StoryboardDirector.build_heuristic_storyboard(paper)
+    assert not any(sc.narration.startswith("Abstract") for sc in board.scenes)
+    assert any("Foundation models are now very large." in sc.narration for sc in board.scenes)
