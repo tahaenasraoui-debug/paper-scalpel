@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 import httpx
-from openai import APIConnectionError, APIStatusError, OpenAI
+from openai import APIConnectionError, APIStatusError, OpenAI, Timeout
 
 
 class ProviderMode(str, Enum):
@@ -219,7 +219,7 @@ class HybridLLMEngine:
         self.client = OpenAI(
             base_url=config.base_url.strip(),
             api_key=effective_key,
-            timeout=httpx.Timeout(300.0, connect=15.0),
+            timeout=Timeout(300.0, connect=15.0),
         )
 
     def resolve_execution_strategy(self, paper_tokens: int) -> ExecutionStrategy:
@@ -522,7 +522,7 @@ class HybridLLMEngine:
             client = OpenAI(
                 base_url=base_url.strip(),
                 api_key=effective_key,
-                timeout=httpx.Timeout(8.0, connect=4.0),
+                timeout=Timeout(8.0, connect=4.0),
             )
             models_resp = client.models.list()
             model_ids = sorted(
