@@ -285,10 +285,8 @@ class ScalpelScene(Scene):
         try:
             mob = MathTex(expr, font_size=font_size, color=p["text"])
         except Exception:
-            readable = re.sub(r"\\[a-zA-Z]+\*?", " ", expr)
-            readable = re.sub(r"[\\{}$^]", " ", readable)
-            readable = re.sub(r"\s+", " ", readable).strip()
-            mob = Text(textwrap.shorten(readable or "y = f(x)", width=64, placeholder="..."), font_size=24, color=p["text"])
+            # Show the source: dropping unknown commands would show a different equation.
+            mob = Text(textwrap.shorten(expr or "(no equation)", width=90, placeholder=" ..."), font_size=24, color=p["text"])
         if mob.width > max_width:
             mob.scale_to_fit_width(max_width)
         if mob.height > 2.1:
@@ -800,7 +798,7 @@ class ScalpelScene(Scene):
                 fill_color=p["surface"],
                 fill_opacity=0.94,
             )
-            inner.move_to(box.get_center(), aligned_edge=LEFT).shift(RIGHT * 0.32)
+            inner.move_to(box, aligned_edge=LEFT).shift(RIGHT * 0.32)
             cards.append(VGroup(box, inner))
 
         stack = VGroup(*cards).arrange(DOWN, buff=0.22)

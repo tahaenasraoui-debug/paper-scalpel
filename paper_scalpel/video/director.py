@@ -445,9 +445,15 @@ class StoryboardDirector:
                 for i, (t, cue) in enumerate(zip(texts, cues, strict=False), start=1)
             ]
 
-        def points(texts: list[str]) -> list[str]:
-            short = (_shorten_words(t, max_words=11, max_chars=74) for t in texts)
-            return list(dict.fromkeys(t for t in short if t))
+        def points(texts: list[str], max_words: int = 13, max_chars: int = 100) -> list[str]:
+            """The start of each sentence, marked with "…" where it is cut."""
+            out: list[str] = []
+            for text in texts:
+                short = _shorten_words(text.lstrip("-: "), max_words=max_words, max_chars=max_chars)
+                cut = len(short.split()) < len(text.lstrip("-: ").split())
+                if short:
+                    out.append(f"{short}…" if cut else short)
+            return list(dict.fromkeys(out))
 
         scenes: list[StoryboardScene] = []
 
@@ -484,8 +490,8 @@ class StoryboardDirector:
             hook = SceneVisualSpec(
                 visual_kind="concept_split",
                 concept_split=ConceptSplitSpec(
-                    left=SplitSide(heading="Background", badge="Before", items=points(abstract[:ours])[:2]),
-                    right=SplitSide(heading="This Paper", badge="Proposed", items=points(abstract[ours:])[:2]),
+                    left=SplitSide(heading="Background", badge="Before", items=points(abstract[:ours][:2], 8, 54)),
+                    right=SplitSide(heading="This Paper", badge="Proposed", items=points(abstract[ours:][:2], 8, 54)),
                     transform_label="This paper",
                 ),
             )

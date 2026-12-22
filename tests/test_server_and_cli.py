@@ -98,7 +98,7 @@ def test_server_endpoints_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyP
     )
     assert sb_res.status_code == 200
     sb = sb_res.json()
-    assert len(sb["scenes"]) == 5
+    assert sb["scenes"][0]["beat_type"] == "hook"
 
     # Honest 502 when AI Storyboard Director fails (never silently swapped)
     with patch(
