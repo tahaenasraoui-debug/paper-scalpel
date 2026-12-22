@@ -209,6 +209,16 @@ def _table(markdown: str) -> ExtractedTable:
     return ExtractedTable("Table-1", 1, "Results", markdown, 0, 0)
 
 
+def test_charts_skip_columns_that_do_not_say_what_they_measure() -> None:
+    paper = ParsedPaper(title="T", authors_or_header="", page_count=1, raw_markdown="", cleaned_markdown="")
+    paper.tables = [
+        _table("|Col1|Col2|Col17|\n|---|---|---|\n|t|a|9|\n|s|b|2|"),
+        _table("|Model|acc|acc|BLEU|\n|---|---|---|---|\n|Base|1.5|2.5|27.3|\n|Big|3.5|4.5|28.4|"),
+    ]
+    charts = PaperAnalyzer.extract_structured_benchmarks(paper)
+    assert [c["metric_columns"] for c in charts] == [["BLEU"]]
+
+
 def test_charts_skip_rows_the_pdf_reader_merged_together() -> None:
     paper = ParsedPaper(title="T", authors_or_header="", page_count=1, raw_markdown="", cleaned_markdown="")
     paper.tables = [

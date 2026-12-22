@@ -85,6 +85,10 @@ export const SourceInspector: React.FC<SourceInspectorProps> = ({
         Page {page}
       </button>
     );
+  const withoutOwnTitle = (sec: { name: string; content: string }) => {
+    const [first, ...rest] = sec.content.trimStart().split("\n");
+    return first.replace(/^#+\s*/, "").trim() === sec.name ? rest.join("\n") : sec.content;
+  };
   // Without a PDF there are no pages to jump to, so a cited section is opened here instead.
   const sectionIsOpen = (sec: { name: string; content: string }) => {
     if (highlightTarget?.kind !== "section") return sec.name === "Abstract";
@@ -128,7 +132,7 @@ export const SourceInspector: React.FC<SourceInspectorProps> = ({
           paper.sections.map((sec) => (
             <details key={sec.name} open={sectionIsOpen(sec)} className={sheet}>
               <summary className="cursor-pointer text-lg font-semibold">{sec.name}</summary>
-              <MarkdownMath content={sec.content} />
+              <MarkdownMath content={withoutOwnTitle(sec)} />
             </details>
           ))}
 
