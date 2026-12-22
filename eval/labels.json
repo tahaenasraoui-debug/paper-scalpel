@@ -1,0 +1,136 @@
+{
+  "_about": "Section numbers come from each PDF's own anchors or headings, read by eye. 'tables', 'figures' and 'equations' are the highest printed number. Facts are true statements with a correct citation. 'tuned' papers were used while writing the checker, 'unseen' ones were not.",
+  "papers": [
+    {
+      "id": "1706.03762v7",
+      "name": "Attention Is All You Need",
+      "split": "tuned",
+      "sections": "1 2 3 3.1 3.2 3.2.1 3.2.2 3.2.3 3.3 3.4 3.5 4 5 5.1 5.2 5.3 5.4 6 6.1 6.2 6.3 7",
+      "tables": 4,
+      "figures": 5,
+      "equations": 3,
+      "facts": [
+        "The shared vocabulary has about 37000 tokens [Sec. 5.1].",
+        "The French data has 36M sentences and a vocabulary of 32000 [Sec. 5.1].",
+        "Base models trained for 100,000 steps or 12 hours [Sec. 5.2].",
+        "Each base step took 0.4 seconds [Sec. 5.2].",
+        "The big model reaches 41.0 BLEU on English-to-French [Sec. 6.1].",
+        "The big model scores 28.4 BLEU on English-to-German [Table 2].",
+        "All sub-layers produce outputs of dimension 512 [Sec. 3.1].",
+        "It uses 4000 warmup steps [Sec. 5.3]."
+      ]
+    },
+    {
+      "id": "2106.09685v2",
+      "name": "LoRA",
+      "split": "tuned",
+      "sections": "1 2 3 4 4.1 4.2 5 5.1 5.2 5.3 5.4 5.5 6 7 7.1 7.2 7.3 8 A B C D D.1 D.2 D.3 D.4 E F F.1 F.2 F.3 G H H.1 H.2 H.3 H.4",
+      "tables": 18,
+      "figures": 8,
+      "equations": 4,
+      "facts": [
+        "VRAM use on GPT-3 drops from 1.2TB to 350GB [Sec. 4.2].",
+        "Training is 25% faster than full fine-tuning [Sec. 4.2].",
+        "RoBERTa base has 125M parameters and large has 355M [Sec. 5.2].",
+        "Performance drops with more than 256 special tokens [Sec. 5.5].",
+        "GPT-3 has 175 billion parameters [Sec. 5.5].",
+        "DeBERTa XXL has 1.5B parameters [Sec. 5.3]."
+      ]
+    },
+    {
+      "id": "2205.14135v2",
+      "name": "FlashAttention",
+      "split": "tuned",
+      "sections": "1 2 2.1 2.2 3 3.1 3.2 3.3 4 4.1 4.2 4.3 5 A B B.1 B.2 B.3 B.4 B.5 C D D.1 D.2 E E.1 E.2 E.3 E.4 E.5 E.6",
+      "tables": 21,
+      "figures": 8,
+      "equations": 6,
+      "facts": [
+        "Attention on GPT-2 runs up to 7.6x faster [Sec. 1].",
+        "It beats the MLPerf 1.1 BERT record by 15% [Sec. 4].",
+        "LRA training is 2.4x faster [Table 3].",
+        "Longer context gives 0.7 better perplexity [Table 4].",
+        "Length 16K beats length 512 by 4.3 points on MIMIC [Sec. 4.2].",
+        "The longest MIMIC document has 14,562 tokens [Sec. 4.2].",
+        "Block-sparse FlashAttention scores 63.1 on Path-256 [Sec. 4.2]."
+      ]
+    },
+    {
+      "id": "2305.18290v3",
+      "name": "DPO",
+      "split": "tuned",
+      "sections": "1 2 3 4 5 5.1 5.2 6 6.1 6.2 6.3 6.4 7 A A.1 A.2 A.3 A.4 A.5 A.6 B C C.1 C.2 C.3 D D.1 D.2 D.3",
+      "tables": 10,
+      "figures": 5,
+      "equations": 22,
+      "facts": [
+        "DPO wins about 61% at temperature 0.0, against 57% for PPO [Sec. 6.2].",
+        "DPO samples at temperature 0.25 were preferred 58% of the time [Sec. 6.2].",
+        "The sweep includes 22 runs in total [Sec. 6]."
+      ]
+    },
+    {
+      "id": "2312.00752v2",
+      "name": "Mamba",
+      "split": "tuned",
+      "sections": "1 2 3 3.1 3.2 3.3 3.3.1 3.3.2 3.4 3.5 3.5.1 3.5.2 3.6 4 4.1 4.1.1 4.1.2 4.2 4.2.1 4.2.2 4.3 4.3.1 4.3.2 4.3.3 4.4 4.4.1 4.4.2 4.5 4.6 4.6.1 4.6.2 5 6 A B B.1 B.2 B.3 B.4 B.5 C D E E.1 E.2 E.2.1 E.2.2 E.2.3 E.3 E.3.1 E.3.2 E.3.3 E.3.4 E.4 E.4.1 E.4.2 E.5",
+      "tables": 15,
+      "figures": 10,
+      "equations": 5,
+      "facts": [
+        "Induction heads training uses length 256 and a vocabulary of 16 [Sec. 4.1.2].",
+        "It extrapolates to length 1048576 at test time [Sec. 4.1.2].",
+        "The model dimension is 64 for Mamba and 128 for others [Sec. 4.1.2].",
+        "Baselines saw up to 300B tokens [Sec. 4.2.2].",
+        "The genome dataset has about 4.5 billion tokens [Sec. 4.3].",
+        "Great apes share 99% of their DNA [Sec. 4.3.3]."
+      ]
+    },
+    {
+      "id": "1512.03385v1",
+      "name": "ResNet",
+      "split": "unseen",
+      "sections": "1 2 3 3.1 3.2 3.3 3.4 4 4.1 4.2 4.3 A B C",
+      "tables": 14,
+      "figures": 7,
+      "equations": 2,
+      "facts": [
+        "The ensemble has 3.57% top-5 error [Table 5].",
+        "Training uses a mini-batch size of 256 and weight decay of 0.0001 [Sec. 3.4].",
+        "The 110-layer network reaches 6.43% error [Table 6].",
+        "The deepest network has 7.93% test error [Sec. 4.2].",
+        "The ensemble achieves 3.57% error on ImageNet [Sec. 4.1]."
+      ]
+    },
+    {
+      "id": "1810.04805v2",
+      "name": "BERT",
+      "split": "unseen",
+      "sections": "1 2 2.1 2.2 2.3 3 3.1 3.2 4 4.1 4.2 4.3 4.4 5 5.1 5.2 5.3 6 A A.1 A.2 A.3 A.4 A.5 B B.1 C C.1 C.2",
+      "tables": 8,
+      "figures": 5,
+      "equations": 0,
+      "facts": [
+        "The large model has 340M parameters [Sec. 3].",
+        "It masks 15% of tokens [Sec. 3.1].",
+        "The vocabulary has 30,000 tokens [Sec. 3].",
+        "The ensemble reaches 93.2 F1 on SQuAD [Table 2]."
+      ]
+    },
+    {
+      "id": "1412.6980v9",
+      "name": "Adam",
+      "split": "unseen",
+      "sections": "1 2 2.1 3 4 5 6 6.1 6.2 6.3 6.4 7 7.1 7.2 8 9 10 10.1",
+      "tables": 0,
+      "figures": 4,
+      "equations": 12,
+      "facts": [
+        "Good defaults are 0.001 for the step size and 0.999 for the second decay rate [Sec. 2].",
+        "Logistic regression uses a minibatch size of 128 [Sec. 6.1].",
+        "The multi-layer network has 1000 hidden units per layer [Sec. 6.2].",
+        "IMDB reviews become 10,000-dimensional vectors [Sec. 6.1]."
+      ]
+    }
+  ]
+}

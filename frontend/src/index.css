@@ -1,0 +1,94 @@
+@import "@fontsource-variable/schibsted-grotesk";
+@import "@fontsource-variable/stix-two-text";
+@import "@fontsource-variable/stix-two-text/wght-italic.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * A proofreading desk: white pages on cool grey, and one blue pencil for anything you can press.
+ * Red and amber belong to citation checks only (and errors), so a red mark always means a problem.
+ */
+:root,
+[data-theme="light"] {
+  --desk: 218 223 228;
+  --surface: 255 255 255;
+  --surface-2: 238 241 244;
+  --border: 196 204 212;
+  --text: 22 27 34;
+  --muted: 84 95 107;
+  --pencil: 24 84 176;
+  --on-pencil: 255 255 255;
+  --check: 146 88 0;
+  --missing: 190 28 38;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --desk: 27 32 38;
+  --surface: 38 44 52;
+  --surface-2: 49 57 66;
+  --border: 72 82 94;
+  --text: 233 237 241;
+  --muted: 164 175 187;
+  --pencil: 138 184 255;
+  --on-pencil: 14 27 48;
+  --check: 244 186 88;
+  --missing: 255 143 137;
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: rgb(var(--desk));
+  color: rgb(var(--text));
+  font-family: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--pencil));
+  outline-offset: 2px;
+}
+
+/* Proofreader's marks on citations */
+.mark {
+  cursor: pointer;
+  color: rgb(var(--pencil));
+  text-decoration: underline 1px;
+  text-underline-offset: 3px;
+}
+td .mark {
+  white-space: nowrap;
+}
+.mark:hover {
+  text-decoration-thickness: 2px;
+}
+.mark-missing {
+  color: rgb(var(--missing));
+  text-decoration: line-through 2px;
+}
+.mark-check {
+  color: rgb(var(--check));
+  text-decoration: underline wavy 1.5px;
+  text-underline-offset: 4px;
+}
+
+.mark-unsourced {
+  text-decoration: underline dotted 2px rgb(var(--muted));
+  text-underline-offset: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
