@@ -169,3 +169,17 @@ def test_workspace_store_roundtrip(tmp_path: Path) -> None:
 
     assert store.delete_paper(pid) is True
     assert store.get_paper(pid) is None
+
+
+def test_a_wrong_number_is_tied_to_its_own_sentence() -> None:
+    paper = _paper_for_claims()
+    report = CitationVerifier.verify("Ours gets 81.2 [Table 1]. Theirs gets 99.9 [Table 1].", paper)
+    failed = [i for i in report.items if i.status == "check"]
+    assert [i.claim for i in failed] == ["Theirs gets 99.9 [Table 1]."]
+
+
+def _paper_for_claims() -> ParsedPaper:
+    page = "Table 1: Scores\nOurs 81.2\nTheirs 78.1\n"
+    return ParsedPaper(
+        title="T", authors_or_header="", page_count=1, raw_markdown=page, cleaned_markdown=page, page_texts=[page]
+    )

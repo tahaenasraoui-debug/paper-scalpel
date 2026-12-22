@@ -1,7 +1,7 @@
 import React from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import type { CheckStatus, HighlightTarget, VerificationReport } from "../types";
+import type { HighlightTarget, VerificationReport } from "../types";
 
 interface MarkdownMathProps {
   content: string;
@@ -21,7 +21,7 @@ function renderLatexHtml(expr: string, displayMode: boolean): string {
   }
 }
 
-function parseCitationTarget(rawCitation: string): HighlightTarget | null {
+export function citationTarget(rawCitation: string): HighlightTarget | null {
   const txt = rawCitation.trim();
   const secM = txt.match(/Sec(?:tion)?\.?\s*([A-Za-z0-9.]+)/i);
   if (secM) return { kind: "section", ref: secM[1] };
@@ -51,24 +51,22 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
   verification,
   onCitationClick,
 }) => {
-  const statusMap = React.useMemo(() => {
-    // Worst result per citation bracket, with the reasons to show on hover.
-    const rank: Record<CheckStatus, number> = { found: 0, check: 1, missing: 2 };
-    const m = new Map<string, { status: CheckStatus; reasons: string[] }>();
-    const itemStatus = new Map<string, { status: CheckStatus; reason: string }>();
-    for (const item of verification?.items ?? []) {
-      if (item.kind !== "number") {
-        itemStatus.set(item.citation.toLowerCase(), item);
-      }
-      const entry = m.get(item.group) ?? { status: "found" as CheckStatus, reasons: [] };
-      if (rank[item.status] > rank[entry.status]) entry.status = item.status;
-      if (item.status !== "found") entry.reasons.push(item.reason);
-      m.set(item.group, entry);
-    }
-    return { groups: m, items: itemStatus };
-  }, [verification]);
+  const problems = (verification?.items ?? []).filter((item) => item.status !== "found");
 
-  const renderInline = (text: string, keyPrefix: string): React.ReactNode[] => {
+  /** What is wrong with the citation at `at`, judged only by its own sentence or table row. */
+  const problemsAt = (citation: string, context: string, at: number | null) =>
+    problems.filter((item) => {
+      if (item.kind !== "number") {
+        const ref = item.citation.toLowerCase();
+        return item.group === citation || citation.toLowerCase().split(/\s*[,;]\s*/).includes(ref);
+      }
+      if (item.group !== citation) return false;
+      if (!item.claim) return true;
+      const start = context.indexOf(item.claim);
+      return start >= 0 && (at === null || (at >= start && at < start + item.claim.length));
+    });
+
+  const renderInline = (text: string, keyPrefix: string, tableRow?: string): React.ReactNode[] => {
     // Tokenize display/inline math ($...$), bold (**...**), code (`...`), and bracket citations ([...])
     const tokenRe =
       /(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|`[^`\n]+`|\*\*[^*\n]+?\*\*|\[[^\]\n]{2,70}\])/g;
@@ -103,7 +101,7 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
         out.push(
           <code
             key={`${keyPrefix}-cd-${idx}`}
-            className="px-1.5 py-0.5 rounded bg-surface-2 border border-border font-mono text-[0.85em] text-accent"
+            className="px-1 rounded bg-surface-2 font-mono text-[0.85em]"
           >
             {tok.slice(1, -1)}
           </code>
@@ -116,31 +114,17 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
         );
       } else if (tok.startsWith("[") && tok.endsWith("]")) {
         const inner = tok.slice(1, -1);
-        const target = parseCitationTarget(inner);
+        const target = citationTarget(inner);
         if (target) {
-          // A reference repeated in a different bracket is only listed once, under the first.
-          const single = statusMap.items.get(inner.toLowerCase());
-          const result =
-            statusMap.groups.get(inner) ??
-            (single && { status: single.status, reasons: [single.reason] });
-          const status = result?.status;
-          const pillTone =
-            status === "missing"
-              ? "border-danger/60 bg-danger/10 text-danger hover:bg-danger/20"
-              : status === "check"
-                ? "border-warn/60 bg-warn/10 text-warn hover:bg-warn/20"
-                : "border-accent/45 bg-primary/15 text-accent hover:bg-primary/25";
+          const wrong = problemsAt(inner, tableRow ?? text, tableRow === undefined ? mIdx : null);
+          const mark = wrong.some((i) => i.status === "missing") ? "mark-missing" : wrong.length ? "mark-check" : "";
           out.push(
             <button
               key={`${keyPrefix}-cit-${idx}`}
               type="button"
               onClick={() => onCitationClick?.(target)}
-              title={
-                status === "missing" || status === "check"
-                  ? result?.reasons.join("\n")
-                  : "Jump to source"
-              }
-              className={`inline-flex items-center px-1.5 py-0.5 mx-0.5 rounded border font-mono text-[11px] leading-tight transition-colors cursor-pointer ${pillTone}`}
+              title={wrong.length ? wrong.map((i) => i.reason).join("\n") : "Show in the paper"}
+              className={`mark ${mark}`}
             >
               {inner}
             </button>
@@ -221,7 +205,7 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
       blocks.push(
         <div
           key={`math-${i}`}
-          className="my-3 px-4 py-2.5 rounded-md bg-surface-2/80 border border-border overflow-x-auto"
+          className="my-4 overflow-x-auto"
           dangerouslySetInnerHTML={{ __html: renderLatexHtml(mathBody, true) }}
         />
       );
@@ -242,12 +226,13 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
           .split("|")
           .map((c) => c.trim());
       const headers = parseRow(tblLines[0]);
-      const dataRows = tblLines.slice(2).map(parseRow);
+      const rawRows = tblLines.slice(2);
+      const dataRows = rawRows.map(parseRow);
       blocks.push(
-        <div key={`tbl-${i}`} className="my-3 overflow-x-auto rounded-md border border-border">
-          <table className="w-full text-left border-collapse text-xs">
+        <div key={`tbl-${i}`} className="my-5 overflow-x-auto">
+          <table className="w-full text-left border-collapse font-sans text-[15px]">
             <thead>
-              <tr className="bg-surface-2 border-b border-border">
+              <tr className="border-b-2 border-ink/70">
                 {headers.map((h, hIdx) => (
                   <th key={hIdx} className="px-3 py-2 font-semibold text-ink whitespace-nowrap">
                     {renderInline(h, `th-${i}-${hIdx}`)}
@@ -257,10 +242,10 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
             </thead>
             <tbody className="divide-y divide-border/70">
               {dataRows.map((row, rIdx) => (
-                <tr key={rIdx} className="hover:bg-surface-2/40">
+                <tr key={rIdx} >
                   {row.map((cell, cIdx) => (
                     <td key={cIdx} className="px-3 py-2 text-ink/90 align-top">
-                      {renderInline(cell, `td-${i}-${rIdx}-${cIdx}`)}
+                      {renderInline(cell, `td-${i}-${rIdx}-${cIdx}`, rawRows[rIdx])}
                     </td>
                   ))}
                 </tr>
@@ -278,10 +263,10 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
       const lvl = headingMatch[1].length;
       const cls =
         lvl === 1
-          ? "text-lg font-bold mt-4 mb-2 text-ink"
+          ? "font-sans text-2xl font-semibold mt-8 mb-3"
           : lvl === 2
-          ? "text-base font-bold mt-4 mb-2 text-ink border-b border-border pb-1"
-          : "text-sm font-semibold mt-3 mb-1.5 text-accent";
+          ? "font-sans text-xl font-semibold mt-8 mb-2"
+          : "font-sans text-[17px] font-semibold mt-7 mb-1.5";
       blocks.push(
         <div key={`hd-${i}`} className={cls}>
           {renderInline(headingMatch[2], `h-${i}`)}
@@ -310,7 +295,7 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
       blocks.push(
         <Tag
           key={`list-${i}`}
-          className={`my-2 pl-5 space-y-1.5 text-sm leading-relaxed ${
+          className={`my-3.5 pl-6 space-y-2 ${
             isOrdered ? "list-decimal" : "list-disc"
           }`}
         >
@@ -340,11 +325,11 @@ export const MarkdownMath: React.FC<MarkdownMathProps> = ({
       i += 1;
     }
     blocks.push(
-      <p key={`p-${i}`} className="my-2 text-sm leading-relaxed text-ink/95">
+      <p key={`p-${i}`} className="my-3.5">
         {renderInline(paraLines.join(" "), `p-${i}`)}
       </p>
     );
   }
 
-  return <div className="space-y-1">{blocks}</div>;
+  return <div className="font-serif text-[18px] leading-[1.6]">{blocks}</div>;
 };

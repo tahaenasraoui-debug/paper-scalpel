@@ -105,6 +105,8 @@ export interface VerificationItem {
   status: CheckStatus;
   reason: string;
   group: string;
+  /** For numbers: the sentence or table row it was checked in. */
+  claim?: string;
 }
 
 export interface VerificationReport {

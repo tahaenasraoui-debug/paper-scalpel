@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { CompareView } from "./components/CompareView";
 import { IngestModal } from "./components/IngestModal";
-import { ObsidianMeshLanding } from "./components/ObsidianMeshLanding";
+import { Home } from "./components/Home";
 import { PaperChat } from "./components/PaperChat";
 import { ScrollytellingView } from "./components/ScrollytellingView";
 import { SettingsModal } from "./components/SettingsModal";
@@ -82,7 +82,7 @@ const DEFAULT_SETTINGS: TaskSettings = {
 
 export function App() {
   const [theme, setTheme] = useState<"dark" | "light">(() => {
-    return (localStorage.getItem("scalpel_theme") as "dark" | "light") || "dark";
+    return (localStorage.getItem("scalpel_theme_v2") as "dark" | "light") || "light";
   });
   const [settings, setSettings] = useState<TaskSettings>(() => {
     try {
@@ -98,7 +98,7 @@ export function App() {
   const [papers, setPapers] = useState<PaperSummary[]>([]);
   const [activePaper, setActivePaper] = useState<PaperDetail | null>(null);
   const [showLanding, setShowLanding] = useState(true);
-  const [viewMode, setViewMode] = useState<WorkspaceViewMode>("story");
+  const [viewMode, setViewMode] = useState<WorkspaceViewMode>("teardown");
   const [highlightTarget, setHighlightTarget] = useState<HighlightTarget | null>(null);
   const [ingestOpen, setIngestOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -106,7 +106,7 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem("scalpel_theme", theme);
+    localStorage.setItem("scalpel_theme_v2", theme);
   }, [theme]);
 
   const refreshLibrary = useCallback(async (selectId?: string, enterWorkspace = false) => {
@@ -117,7 +117,7 @@ export function App() {
       setActivePaper(detail);
       if (enterWorkspace) {
         setShowLanding(false);
-        setViewMode("story");
+        setViewMode("teardown");
       }
     } else if (list.length > 0 && !enterWorkspace) {
       // Populate library silently while keeping hero landing clean
@@ -202,7 +202,7 @@ export function App() {
     setActivePaper(detail);
     setHighlightTarget(null);
     setShowLanding(false);
-    setViewMode("story");
+    setViewMode("teardown");
   };
 
   const handleCitationFromStory = (target: HighlightTarget) => {
@@ -212,36 +212,29 @@ export function App() {
 
   return (
     <>
-      {showLanding || !activePaper ? (
-        <ObsidianMeshLanding
+      <div className="h-screen flex flex-col overflow-hidden">
+        <TopBar
           papers={papers}
+          activePaperId={showLanding ? null : (activePaper?.paper_id ?? null)}
+          activeMode={viewMode}
+          onModeChange={setViewMode}
+          onGoHome={() => setShowLanding(true)}
+          onSelectPaper={handleSelectPaper}
+          onDeletePaper={handleDeletePaper}
+          onOpenIngest={() => setIngestOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
           settings={settings}
           theme={theme}
-          doctorReady={doctorReady}
           onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onIngestArxiv={handleIngestArxiv}
-          onUploadPdf={handleUploadPdf}
-          onSelectPaper={handleSelectPaper}
         />
-      ) : (
-        <div className="h-screen flex flex-col bg-canvas text-ink overflow-hidden">
-          <TopBar
+        {showLanding || !activePaper ? (
+          <Home
             papers={papers}
-            activePaperId={activePaper.paper_id}
-            activeMode={viewMode}
-            onModeChange={setViewMode}
-            onGoHome={() => setShowLanding(true)}
+            onIngestArxiv={handleIngestArxiv}
+            onUploadPdf={handleUploadPdf}
             onSelectPaper={handleSelectPaper}
-            onDeletePaper={handleDeletePaper}
-            onOpenIngest={() => setIngestOpen(true)}
-            onOpenSettings={() => setSettingsOpen(true)}
-            settings={settings}
-            theme={theme}
-            onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-            doctorReady={doctorReady}
           />
-
+        ) : (
           <main className="flex-1 min-h-0">
             {viewMode === "story" && (
               <ScrollytellingView
@@ -255,11 +248,11 @@ export function App() {
             )}
 
             {viewMode === "teardown" && (
-              <div className="h-full p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-0">
-                <div className="lg:col-span-5 h-full min-h-[360px] overflow-hidden">
+              <div className="h-full grid grid-rows-2 lg:grid-rows-1 lg:grid-cols-2 min-h-0">
+                <div className="min-h-0 overflow-hidden order-2 lg:order-1">
                   <SourceInspector paper={activePaper} highlightTarget={highlightTarget} />
                 </div>
-                <section className="lg:col-span-7 h-full min-h-[420px] flex flex-col bg-surface border border-border rounded-lg overflow-hidden">
+                <section className="min-h-0 overflow-hidden bg-surface order-1 lg:order-2">
                   <TeardownWorkspace
                     paper={activePaper}
                     llmConfig={settings.analysis}
@@ -271,11 +264,11 @@ export function App() {
             )}
 
             {viewMode === "chat" && (
-              <div className="h-full p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-0">
-                <div className="lg:col-span-5 h-full min-h-[360px] overflow-hidden">
+              <div className="h-full grid grid-rows-2 lg:grid-rows-1 lg:grid-cols-2 min-h-0">
+                <div className="min-h-0 overflow-hidden order-2 lg:order-1">
                   <SourceInspector paper={activePaper} highlightTarget={highlightTarget} />
                 </div>
-                <section className="lg:col-span-7 h-full min-h-[420px] flex flex-col bg-surface border border-border rounded-lg overflow-hidden">
+                <section className="min-h-0 overflow-hidden bg-surface order-1 lg:order-2">
                   <PaperChat
                     paper={activePaper}
                     llmConfig={settings.analysis}
@@ -287,8 +280,8 @@ export function App() {
             )}
 
             {viewMode === "video" && (
-              <div className="h-full p-3 max-w-6xl mx-auto">
-                <section className="h-full flex flex-col bg-surface border border-border rounded-lg overflow-hidden">
+              <div className="h-full max-w-6xl mx-auto">
+                <section className="h-full flex flex-col bg-surface overflow-hidden">
                   <VideoStudio
                     paper={activePaper}
                     settings={settings}
@@ -300,8 +293,8 @@ export function App() {
             )}
 
             {viewMode === "compare" && (
-              <div className="h-full p-3 max-w-6xl mx-auto">
-                <section className="h-full flex flex-col bg-surface border border-border rounded-lg overflow-hidden">
+              <div className="h-full max-w-6xl mx-auto">
+                <section className="h-full flex flex-col bg-surface overflow-hidden">
                   <CompareView
                     papers={papers}
                     activePaperId={activePaper.paper_id}
@@ -311,8 +304,8 @@ export function App() {
               </div>
             )}
           </main>
-        </div>
-      )}
+        )}
+      </div>
 
       <IngestModal
         open={ingestOpen}

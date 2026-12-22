@@ -187,7 +187,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
             type="button"
             disabled={draftLoading}
             onClick={() => handleDraftStoryboard(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 text-on-primary text-xs font-medium cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 text-on-primary text-sm font-medium cursor-pointer"
           >
             {draftLoading ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -201,7 +201,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
             type="button"
             disabled={draftLoading}
             onClick={() => handleDraftStoryboard(false)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-border bg-surface hover:border-accent text-xs text-ink cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-border bg-surface hover:border-accent text-sm text-ink cursor-pointer"
           >
             <Wand2 className="w-3.5 h-3.5 text-accent" />
             <span>Instant Offline Draft</span>
@@ -209,7 +209,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
 
           {storyboard && (
             <span
-              className={`px-2 py-1 rounded border font-mono text-[10px] ${
+              className={`px-2 py-1 rounded border text-sm ${
                 storyboard.generation_mode === "ai"
                   ? "border-accent/60 bg-accent/10 text-accent"
                   : "border-border bg-surface text-muted"
@@ -224,7 +224,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex items-center gap-2 text-sm">
           <select
             aria-label="Video visual preset"
             value={stylePreset}
@@ -233,7 +233,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
               setStylePreset(p);
               if (storyboard) setStoryboard({ ...storyboard, style_preset: p });
             }}
-            className="px-2 py-1 rounded border border-border bg-surface text-xs text-ink"
+            className="px-2 py-1 rounded border border-border bg-surface text-sm text-ink"
           >
             <option value="arxiv_obsidian">arXiv Obsidian</option>
             <option value="3b1b_dark">3Blue1Brown Dark</option>
@@ -245,7 +245,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
             aria-label="Target video duration"
             value={targetDuration}
             onChange={(e) => setTargetDuration(Number(e.target.value))}
-            className="px-2 py-1 rounded border border-border bg-surface text-xs text-ink font-mono"
+            className="px-2 py-1 rounded border border-border bg-surface text-sm text-ink "
           >
             <option value={60}>~60s Short</option>
             <option value={120}>~2m Explainer</option>
@@ -255,7 +255,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
       </div>
 
       {errorMsg && (
-        <div className="p-3 rounded-md border border-danger/50 bg-danger/10 text-xs text-danger">
+        <div className="p-3 rounded-md border border-danger/50 bg-danger/10 text-sm text-danger">
           {errorMsg}
         </div>
       )}
@@ -263,10 +263,10 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
       {!storyboard ? (
         <div className="p-8 rounded-lg border border-dashed border-border text-center space-y-2 bg-canvas/30">
           <Clapperboard className="w-7 h-7 text-accent mx-auto" />
-          <p className="text-xs font-medium text-ink">
+          <p className="text-sm font-medium text-ink">
             BYO-API Manim Explainer Video Studio
           </p>
-          <p className="text-[11px] text-muted max-w-lg mx-auto">
+          <p className="text-sm text-muted max-w-lg mx-auto">
             Click <strong className="text-ink">Generate Storyboard (BYO AI)</strong> or{" "}
             <strong className="text-ink">Instant Offline Draft</strong> above to build a
             citation-grounded storyboard. Preview instantly on the zero-install Web Canvas or
@@ -286,14 +286,14 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
           {currentScene && (
             <div className="p-3.5 rounded-lg border border-border bg-canvas/60 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-ink">
+                <span className="text-sm font-semibold text-ink">
                   Scene {activeSceneIdx + 1} / {storyboard.scenes.length} Editor
                 </span>
                 <button
                   type="button"
                   disabled={savingSb}
                   onClick={() => handleSaveStoryboard(storyboard)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-border bg-surface hover:border-accent text-[11px] text-ink cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-border bg-surface hover:border-accent text-sm text-ink cursor-pointer"
                 >
                   <Save className="w-3 h-3 text-accent" />
                   <span>{savingSb ? "Saving..." : "Save Edits"}</span>
@@ -302,20 +302,20 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div className="sm:col-span-2">
-                  <label className="block text-[10px] font-medium text-muted mb-1">Title</label>
+                  <label className="block text-sm font-medium text-muted mb-1">Title</label>
                   <input
                     type="text"
                     value={currentScene.title}
                     onChange={(e) => updateCurrentScene({ title: e.target.value })}
-                    className="w-full px-2.5 py-1.5 rounded border border-border bg-surface text-xs text-ink"
+                    className="w-full px-2.5 py-1.5 rounded border border-border bg-surface text-sm text-ink"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-medium text-muted mb-1">Beat</label>
+                  <label className="block text-sm font-medium text-muted mb-1">Beat</label>
                   <select
                     value={currentScene.beat_type}
                     onChange={(e) => updateCurrentScene({ beat_type: e.target.value as BeatType })}
-                    className="w-full px-2.5 py-1.5 rounded border border-border bg-surface text-xs text-ink"
+                    className="w-full px-2.5 py-1.5 rounded border border-border bg-surface text-sm text-ink"
                   >
                     <option value="hook">hook</option>
                     <option value="architecture">architecture</option>
@@ -328,20 +328,20 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
               </div>
 
               <div>
-                <label className="block text-[10px] font-medium text-muted mb-1">
+                <label className="block text-sm font-medium text-muted mb-1">
                   Spoken Narration Script
                 </label>
                 <textarea
                   rows={2}
                   value={currentScene.narration}
                   onChange={(e) => updateCurrentScene({ narration: e.target.value })}
-                  className="w-full px-2.5 py-1.5 rounded border border-border bg-surface text-xs text-ink"
+                  className="w-full px-2.5 py-1.5 rounded border border-border bg-surface text-sm text-ink"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[10px] font-medium text-muted mb-1">
+                  <label className="block text-sm font-medium text-muted mb-1">
                     LaTeX Equations (one per line)
                   </label>
                   <textarea
@@ -358,11 +358,11 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                         },
                       })
                     }
-                    className="w-full px-2.5 py-1.5 rounded border border-border bg-surface font-mono text-[11px] text-ink"
+                    className="w-full px-2.5 py-1.5 rounded border border-border bg-surface text-sm text-ink"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-medium text-muted mb-1">
+                  <label className="block text-sm font-medium text-muted mb-1">
                     Bullet Points (one per line)
                   </label>
                   <textarea
@@ -379,7 +379,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                         },
                       })
                     }
-                    className="w-full px-2.5 py-1.5 rounded border border-border bg-surface text-xs text-ink"
+                    className="w-full px-2.5 py-1.5 rounded border border-border bg-surface text-sm text-ink"
                   />
                 </div>
               </div>
@@ -392,10 +392,10 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
               <div className="flex items-center gap-2">
                 <Film className="w-4 h-4 text-accent" />
                 <div>
-                  <h4 className="text-xs font-semibold text-ink">
+                  <h4 className="text-sm font-semibold text-ink">
                     True ManimCE + FFmpeg Video Renderer
                   </h4>
-                  <p className="text-[10px] text-muted">
+                  <p className="text-sm text-muted">
                     AI-written scenes run isolated, or fall back to built-in templates
                   </p>
                 </div>
@@ -406,7 +406,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                 disabled={rendering || !manimReady}
                 onClick={handleRenderManim}
                 title={manimReady ? "Render MP4 via ManimCE" : "ManimCE or FFmpeg not installed on server"}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 text-on-primary text-xs font-medium cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-primary hover:bg-primary/90 disabled:opacity-50 text-on-primary text-sm font-medium cursor-pointer"
               >
                 {rendering ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -417,13 +417,13 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 text-xs">
+            <div className="flex flex-wrap items-center gap-4 text-sm">
               <label className="flex items-center gap-1.5 text-muted">
                 <span>Quality:</span>
                 <select
                   value={quality}
                   onChange={(e) => setQuality(e.target.value as "low" | "medium" | "high")}
-                  className="px-2 py-1 rounded border border-border bg-surface text-xs text-ink"
+                  className="px-2 py-1 rounded border border-border bg-surface text-sm text-ink"
                 >
                   <option value="low">480p Fast Draft</option>
                   <option value="medium">720p HD</option>
@@ -454,7 +454,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
 
             {/* Live Render Log Console */}
             {renderLogs.length > 0 && (
-              <div className="rounded-md border border-border bg-surface p-2.5 space-y-1 max-h-40 overflow-y-auto font-mono text-[11px]">
+              <div className="rounded-md border border-border bg-surface p-2.5 space-y-1 max-h-40 overflow-y-auto text-sm">
                 <div className="flex items-center gap-1.5 text-muted mb-1">
                   <Terminal className="w-3 h-3 text-accent" />
                   <span>Render Pipeline Log</span>
@@ -490,7 +490,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                   <a
                     href={`/api/jobs/${jobId}/artifact/mp4`}
                     download
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-border bg-surface hover:border-accent text-xs text-ink"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-border bg-surface hover:border-accent text-sm text-ink"
                   >
                     <Download className="w-3.5 h-3.5 text-accent" />
                     <span>Download MP4</span>
@@ -498,7 +498,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                   <a
                     href={`/api/jobs/${jobId}/artifact/srt`}
                     download
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-border bg-surface hover:border-accent text-xs text-ink"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-border bg-surface hover:border-accent text-sm text-ink"
                   >
                     <Download className="w-3.5 h-3.5 text-accent" />
                     <span>Subtitles (.srt)</span>
@@ -506,7 +506,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                   <a
                     href={`/api/jobs/${jobId}/artifact/bundle`}
                     download
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-border bg-surface hover:border-accent text-xs text-ink"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-border bg-surface hover:border-accent text-sm text-ink"
                   >
                     <Download className="w-3.5 h-3.5 text-accent" />
                     <span>Manim Python Bundle (.zip)</span>

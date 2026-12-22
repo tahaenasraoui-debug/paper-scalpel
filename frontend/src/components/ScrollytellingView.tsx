@@ -203,7 +203,7 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-8">
         {/* Paper Narrative Header */}
         <div className="max-w-3xl mb-10 space-y-3">
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted">
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
             <span className="px-2 py-0.5 rounded border border-border bg-surface text-accent">
               {paper.arxiv_id ? `arXiv:${paper.arxiv_id}` : paper.source_type.toUpperCase()}
             </span>
@@ -218,7 +218,7 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
             {paper.title}
           </h1>
           {paper.authors_or_header && (
-            <p className="text-xs sm:text-sm text-muted">{paper.authors_or_header}</p>
+            <p className="text-sm sm:text-base text-muted">{paper.authors_or_header}</p>
           )}
 
           <div className="flex flex-wrap items-center gap-2 pt-2">
@@ -226,7 +226,7 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
               type="button"
               disabled={drafting}
               onClick={handleGenerateAiStoryboard}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary/90 disabled:opacity-50 text-on-primary text-xs font-medium cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary/90 disabled:opacity-50 text-on-primary text-sm font-medium cursor-pointer"
             >
               {drafting ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -238,7 +238,7 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
 
             {storyboard && (
               <span
-                className={`px-2 py-1 rounded border font-mono text-[10px] ${
+                className={`px-2 py-1 rounded border text-sm ${
                   storyboard.generation_mode === "ai"
                     ? "border-accent/60 bg-accent/10 text-accent"
                     : "border-border bg-surface text-muted"
@@ -256,7 +256,7 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
               type="button"
               disabled={!storyboard || renderingMp4 || !manimReady}
               onClick={handleQuickRenderMp4}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-surface hover:border-white/30 text-xs text-ink disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-surface hover:border-muted text-sm text-ink disabled:opacity-50 cursor-pointer"
             >
               {renderingMp4 ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" />
@@ -269,7 +269,7 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
             <button
               type="button"
               onClick={onOpenVideoStudio}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-surface hover:border-white/30 text-xs text-muted hover:text-ink cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-surface hover:border-muted text-sm text-muted hover:text-ink cursor-pointer"
             >
               <Clapperboard className="w-3.5 h-3.5" />
               <span>Full Video Editor</span>
@@ -278,14 +278,14 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
         </div>
 
         {errorMsg && (
-          <div className="mb-6 p-3 rounded-lg border border-danger/50 bg-danger/10 text-xs text-danger">
+          <div className="mb-6 p-3 rounded-lg border border-danger/50 bg-danger/10 text-sm text-danger">
             {errorMsg}
           </div>
         )}
 
         {/* Two-Column Scrollytelling Grid */}
         {!storyboard ? (
-          <div className="p-10 rounded-xl border border-border bg-surface text-center text-xs text-muted">
+          <div className="p-10 rounded-xl border border-border bg-surface text-center text-sm text-muted">
             <Loader2 className="w-5 h-5 animate-spin text-accent mx-auto mb-2" />
             Building interactive visual narrative...
           </div>
@@ -317,24 +317,24 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
                     />
 
                     <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="font-mono text-[10px] uppercase tracking-wider text-accent">
+                      <span className="text-sm text-accent">
                         0{idx + 1} · {sc.beat_type}
                       </span>
-                      <span className="font-mono text-[10px] text-muted">
+                      <span className="text-sm text-muted">
                         ~{Math.round(sc.duration_sec)}s
                       </span>
                     </div>
 
                     <h2 className="text-base font-semibold text-ink mb-1">{sc.title}</h2>
                     {sc.subtitle && (
-                      <p className="text-xs text-muted mb-3">{sc.subtitle}</p>
+                      <p className="text-sm text-muted mb-3">{sc.subtitle}</p>
                     )}
 
                     {sc.beats && sc.beats.length > 0 ? (
                       <div className="space-y-2 mb-3">
                         {sc.beats.map((bt, bIdx) => (
-                          <div key={bIdx} className="text-sm text-ink/90 leading-relaxed">
-                            <span className="font-mono text-[10px] text-accent mr-1.5">
+                          <div key={bIdx} className="text-base text-ink/90 leading-relaxed">
+                            <span className="text-sm text-accent mr-1.5">
                               B{bIdx + 1}
                             </span>
                             <span>{bt.narration}</span>
@@ -342,7 +342,7 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
                         ))}
                       </div>
                     ) : (
-                      <p className="text-sm text-ink/90 leading-relaxed mb-3">
+                      <p className="text-base text-ink/90 leading-relaxed mb-3">
                         {sc.narration}
                       </p>
                     )}
@@ -363,7 +363,7 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
                           return (
                             <div
                               key={eqIdx}
-                              className="text-xs"
+                              className="text-sm"
                               dangerouslySetInnerHTML={{ __html: html }}
                             />
                           );
@@ -372,10 +372,10 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
                     )}
 
                     {sc.visual.bullet_points.length > 0 && (
-                      <ul className="space-y-1.5 mb-3 text-xs text-ink/85">
+                      <ul className="space-y-1.5 mb-3 text-sm text-ink/85">
                         {sc.visual.bullet_points.map((bp, bIdx) => (
                           <li key={bIdx} className="flex items-start gap-2">
-                            <span className="text-accent font-mono">›</span>
+                            <span className="text-accent ">›</span>
                             <span>{bp}</span>
                           </li>
                         ))}
@@ -393,7 +393,7 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
                               e.stopPropagation();
                               onJumpToCitation(parseJumpTarget(cit));
                             }}
-                            className="px-1.5 py-0.5 rounded border border-border bg-canvas hover:border-accent font-mono text-[10px] text-muted hover:text-accent cursor-pointer"
+                            className="px-1.5 py-0.5 rounded border border-border bg-canvas hover:border-accent text-sm text-muted hover:text-accent cursor-pointer"
                           >
                             {cit}
                           </button>
@@ -409,8 +409,8 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
             <div className="lg:col-span-7 lg:sticky lg:top-6 space-y-4">
               {completedJobId ? (
                 <div className="space-y-2.5 p-3 rounded-xl border border-accent/50 bg-surface">
-                  <div className="flex items-center justify-between text-xs px-1">
-                    <span className="font-mono text-accent">ManimCE Master MP4 Ready</span>
+                  <div className="flex items-center justify-between text-sm px-1">
+                    <span className="text-accent">ManimCE Master MP4 Ready</span>
                     <button
                       type="button"
                       onClick={() => setCompletedJobId(null)}
@@ -427,7 +427,7 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
                   />
                 </div>
               ) : (
-                <div className="p-3 rounded-xl border border-border bg-surface shadow-2xl">
+                <div className="p-3 rounded-xl border border-border bg-surface">
                   <WebManimCanvas
                     storyboard={storyboard}
                     activeSceneIndex={activeSceneIdx}
@@ -443,7 +443,7 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
               )}
 
               {renderLogs.length > 0 && (
-                <div className="p-3 rounded-lg border border-border bg-surface font-mono text-[11px] max-h-36 overflow-y-auto space-y-1">
+                <div className="p-3 rounded-lg border border-border bg-surface text-sm max-h-36 overflow-y-auto space-y-1">
                   {renderLogs.map((ev, i) => (
                     <div
                       key={i}

@@ -79,6 +79,14 @@ export async function consumeSse(
 }
 
 export const api = {
+  getPageSizes: (paperId: string) =>
+    jsonFetch<Array<{ width: number; height: number }>>(`/api/papers/${paperId}/pages`),
+
+  locate: (paperId: string, kind: string, ref: string) =>
+    jsonFetch<{ page: number | null; box?: number[] }>(
+      `/api/papers/${paperId}/locate?${new URLSearchParams({ kind, ref })}`
+    ),
+
   getDoctor: () => jsonFetch<Record<string, { ok: boolean; detail: string }>>("/api/doctor"),
   getProviders: () => jsonFetch<ProviderPreset[]>("/api/providers"),
   detectModels: (base_url: string, api_key: string) =>
