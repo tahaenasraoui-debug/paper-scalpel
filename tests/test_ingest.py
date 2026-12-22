@@ -224,3 +224,24 @@ def test_latex_headings_are_numbered_like_the_printed_paper() -> None:
         "A. Proofs",
         "A.1. Lemma",
     ]
+
+
+def test_latex_headings_take_the_numbers_printed_in_the_pdf() -> None:
+    tex = r"""\begin{document}
+\section{Introduction} Text.
+\section{Cut From The Final Paper} Text.
+\section{A Method With A Title That Wraps Across Lines} Text.
+\appendix
+\section{Unpublished Notes} Text.
+\section{Proofs} Text.
+\end{document}"""
+    pages = ["1\nIntroduction\nText.\n2\nA Method With A Title That\nWraps Across Lines\nText.\nA\nProofs\nText.\n"]
+    md = AcademicPaperParser().parse_latex_source(tex, page_texts=pages).raw_markdown
+    headings = [ln.lstrip("# ") for ln in md.splitlines() if ln.startswith("##")]
+    assert headings == [
+        "1. Introduction",
+        "Cut From The Final Paper",
+        "2. A Method With A Title That Wraps Across Lines",
+        "Unpublished Notes",
+        "A. Proofs",
+    ]
