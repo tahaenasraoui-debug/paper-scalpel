@@ -655,12 +655,14 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
                     target_duration_sec=req.target_duration_sec,
                     style_preset=req.style_preset,
                 )
-            except Exception:
-                sb = StoryboardDirector.build_heuristic_storyboard(
-                    paper=paper,
-                    target_duration_sec=req.target_duration_sec,
-                    style_preset=req.style_preset,
-                )
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=502,
+                    detail=(
+                        f"AI Storyboard Director failed: {exc}. "
+                        "Check your model in Settings or use 'Instant Offline Draft'."
+                    ),
+                ) from exc
         else:
             sb = StoryboardDirector.build_heuristic_storyboard(
                 paper=paper,

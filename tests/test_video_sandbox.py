@@ -11,6 +11,19 @@ from paper_scalpel.video.sandbox import (
     validate_manim_ast,
 )
 from paper_scalpel.video.scene_kit import synthesize_template_scene_code
+from paper_scalpel.video.schema import (
+    ConceptSplitSpec,
+    CurveSeries,
+    EquationStep,
+    FlowEdge,
+    FlowNode,
+    MatrixGridSpec,
+    ScalingCurveSpec,
+    SceneVisualSpec,
+    SplitSide,
+    StoryboardScene,
+    VisualBeat,
+)
 
 
 def test_ast_sandbox_rejects_dangerous_constructs() -> None:
@@ -61,3 +74,71 @@ def test_render_scene_sandboxed_blocks_before_subprocess(tmp_path: Path) -> None
     assert res.ok is False
     assert res.violations and len(res.violations) > 0
     assert not (tmp_path / "Bad.py").exists()
+
+
+def test_ast_sandbox_accepts_all_seven_visual_kinds() -> None:
+    sample_scenes = [
+        StoryboardScene(
+            scene_id="scene_1",
+            beat_type="hook",
+            title="Split",
+            narration="Left vs Right.",
+            beats=[VisualBeat(narration="Left."), VisualBeat(narration="Right.")],
+            visual=SceneVisualSpec(
+                visual_kind="concept_split",
+                concept_split=ConceptSplitSpec(
+                    left=SplitSide(heading="Old", badge="Slow", items=["Serial"]),
+                    right=SplitSide(heading="New", badge="Fast", items=["Parallel"]),
+                    transform_label="Shift",
+                ),
+            ),
+        ),
+        StoryboardScene(
+            scene_id="scene_2",
+            beat_type="architecture",
+            title="Flow",
+            narration="Packets flow.",
+            visual=SceneVisualSpec(
+                visual_kind="dataflow_packets",
+                flow_nodes=[FlowNode(id="a", label="In"), FlowNode(id="b", label="Out")],
+                flow_edges=[FlowEdge(src="a", dst="b", label="go")],
+            ),
+        ),
+        StoryboardScene(
+            scene_id="scene_3",
+            beat_type="equation",
+            title="Eq",
+            narration="Math steps.",
+            visual=SceneVisualSpec(
+                visual_kind="equation_walkthrough",
+                equations=[r"y = Wx + b"],
+                equation_steps=[EquationStep(symbol="W", meaning="Projection")],
+            ),
+        ),
+        StoryboardScene(
+            scene_id="scene_4",
+            beat_type="ablation",
+            title="Grid",
+            narration="Tensor grid.",
+            visual=SceneVisualSpec(
+                visual_kind="matrix_grid",
+                matrix_grid=MatrixGridSpec(title="Cache Grid", mode="quantize"),
+            ),
+        ),
+        StoryboardScene(
+            scene_id="scene_5",
+            beat_type="ablation",
+            title="Curve",
+            narration="Scaling.",
+            visual=SceneVisualSpec(
+                visual_kind="scaling_curve",
+                scaling_curve=ScalingCurveSpec(
+                    title="Cost",
+                    series=[CurveSeries(label="Quad", kind="quadratic"), CurveSeries(label="Lin", kind="linear", highlight=True)],
+                ),
+            ),
+        ),
+    ]
+    for sc in sample_scenes:
+        code = synthesize_template_scene_code(sc, "arxiv_obsidian", beat_durations=[4.0, 4.0])
+        assert validate_manim_ast(code) == [], f"AST error on {sc.visual.visual_kind}"

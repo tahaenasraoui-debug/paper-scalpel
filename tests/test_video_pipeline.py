@@ -7,9 +7,14 @@ from paper_scalpel.models import ExtractedEquation, ExtractedTable, ParsedPaper
 from paper_scalpel.video.coder import ManimSceneCoder
 from paper_scalpel.video.composer import VideoComposer
 from paper_scalpel.video.director import StoryboardDirector
-from paper_scalpel.video.narrator import NarrationEngine, probe_media_duration
-from paper_scalpel.video.sandbox import SandboxRenderResult
-from paper_scalpel.video.schema import RenderConfig, StoryboardScene
+from paper_scalpel.video.narrator import (
+    NarrationEngine,
+    probe_media_duration,
+    sanitize_for_tts,
+    trim_to_sentence_budget,
+)
+from paper_scalpel.video.sandbox import SandboxRenderResult, extract_clean_traceback
+from paper_scalpel.video.schema import RenderConfig, StoryboardScene, VisualBeat
 
 
 def _demo_paper() -> ParsedPaper:
@@ -206,3 +211,87 @@ def test_coder_falls_back_cleanly_when_llm_raises_404(tmp_path: Path) -> None:
     assert report.used_fallback_template is True
     assert "ScalpelScene" in final_code
     assert any(ev.status == "warning" and "404" in ev.message for ev in events)
+
+
+def test_sanitize_for_tts_and_sentence_budget() -> None:
+    dirty = (
+        r"\title{Bad Paper} \author{A} \affiliation{\institution{ND}\country{}} "
+        r"\email{{\{a,b\}@nd.edu}} \renewcommand{\shortauthors}{A} "
+        r"### Model-Specific Handling [sec:m-bias] Qwen2.5~[qwen25_2024] adds 25\% cost "
+        r"with $O(N^2)$ memory and $\frac{QK^T}{\sqrt{d_k}}$ scaling."
+    )
+    clean = sanitize_for_tts(dirty)
+    for bad in ("\\", "{", "}", "###", "[sec:", "qwen25_2024", "nd.edu", "title", "email"):
+        assert bad not in clean.lower(), f"Leak '{bad}' in '{clean}'"
+    assert "order N squared" in clean
+    assert "square root of d k" in clean
+    assert "25%" in clean
+
+    trimmed = trim_to_sentence_budget("First crisp sentence is complete. Second long sentence ends cleanly.", max_words=6)
+    assert trimmed == "First crisp sentence is complete."
+
+
+def test_heuristic_without_tables_never_fabricates_benchmark_numbers() -> None:
+    paper = ParsedPaper(
+        title="Interface-Aware KV Cache Quantization for On-Chip NVM",
+        authors_or_header="J. Zheng",
+        page_count=8,
+        raw_markdown="raw",
+        cleaned_markdown="clean",
+        sections={
+            "Abstract": "Quantized KV caching in dense on-chip NVM removes off-chip transfer latency. Rotation spreads channel outliers cleanly.",
+            "Methodology": "First we apply a Hadamard transform. Then fixed codebooks pack tokens without metadata.",
+            "Conclusion": "The scheme cuts area while matching retrieval precision.",
+        },
+        tables=[],
+        equations=[
+            ExtractedEquation(eq_id="Eq-1", label="1", latex=r"\tilde{x} = \frac{Hx}{\|Hx\|}", section="Methodology")
+        ],
+    )
+    sb = StoryboardDirector.build_heuristic_storyboard(paper)
+    assert sb.generation_mode == "heuristic"
+    assert len(sb.scenes) == 5
+    # Must never emit hardcoded fake 70.0 / 78.5 numbers
+    assert sb.scenes[3].visual.chart_items == []
+    assert sb.scenes[3].visual.visual_kind == "matrix_grid"
+    assert len(sb.scenes[0].beats) >= 2
+
+
+def test_beat_audio_sync_and_clean_rich_traceback(tmp_path: Path) -> None:
+    scene = StoryboardScene(
+        scene_id="scene_b",
+        beat_type="hook",
+        title="Beat Test",
+        narration="First beat here. Second beat there.",
+        beats=[
+            VisualBeat(narration="First crisp beat."),
+            VisualBeat(narration="Second crisp beat."),
+        ],
+        duration_sec=5.0,
+    )
+    ares = NarrationEngine.generate_scene_audio(scene, tmp_path, RenderConfig(tts_mode="silent"))
+    assert len(ares.beat_durations) == 2
+    assert len(ares.beat_texts) == 2
+    assert ares.audio_path.exists()
+
+    srt_path = NarrationEngine.write_srt(
+        [scene],
+        [ares.duration_sec],
+        tmp_path / "beats.srt",
+        beat_durations_per_scene=[ares.beat_durations],
+        beat_texts_per_scene=[ares.beat_texts],
+    )
+    srt_txt = srt_path.read_text(encoding="utf-8")
+    assert "First crisp beat." in srt_txt
+    assert "Second crisp beat." in srt_txt
+
+    rich_err = (
+        "\x1b[31m╭─────────────────────────────── Traceback ────────────────────────────────╮\x1b[0m\n"
+        "│ /tmp/ScalpelScene2.py:18 in construct                                      │\n"
+        "│   18 │   self.play(Create(bad_obj))                                        │\n"
+        "╰────────────────────────────────────────────────────────────────────────────╯\n"
+        "NameError: name 'bad_obj' is not defined\n"
+    )
+    extracted = extract_clean_traceback(rich_err)
+    assert "NameError: name 'bad_obj' is not defined" in extracted
+    assert "╭" not in extracted and "│" not in extracted

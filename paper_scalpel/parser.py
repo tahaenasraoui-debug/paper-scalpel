@@ -272,6 +272,169 @@ class AcademicPaperParser:
         finally:
             doc.close()
 
+    _LATEX_STRIP_SPEC: dict[str, int] = {
+        "title": 1,
+        "author": 1,
+        "affiliation": 1,
+        "institution": 1,
+        "department": 1,
+        "streetaddress": 1,
+        "city": 1,
+        "state": 1,
+        "country": 1,
+        "postcode": 1,
+        "email": 1,
+        "orcid": 1,
+        "thanks": 1,
+        "date": 1,
+        "renewcommand": 2,
+        "newcommand": 2,
+        "providecommand": 2,
+        "DeclareMathOperator": 2,
+        "ccsdesc": 1,
+        "keywords": 1,
+        "acmConference": 3,
+        "acmBooktitle": 1,
+        "acmDOI": 1,
+        "acmISBN": 1,
+        "acmPrice": 1,
+        "setcopyright": 1,
+        "copyrightyear": 1,
+        "acmYear": 1,
+        "received": 1,
+        "shortauthors": 1,
+        "pagestyle": 1,
+        "thispagestyle": 1,
+        "vspace": 1,
+        "hspace": 1,
+        "setlength": 2,
+        "includegraphics": 1,
+        "label": 1,
+        "maketitle": 0,
+        "noindent": 0,
+        "centering": 0,
+        "clearpage": 0,
+        "newpage": 0,
+    }
+
+    @staticmethod
+    def _scan_balanced_braces(text: str, open_idx: int) -> int:
+        """Given index of `{`, returns index right after matching `}` (or -1)."""
+        n = len(text)
+        if open_idx >= n or text[open_idx] != "{":
+            return -1
+        depth = 0
+        i = open_idx
+        while i < n:
+            ch = text[i]
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return i + 1
+            i += 1
+        return -1
+
+    @classmethod
+    def _extract_first_command_arg(cls, text: str, command: str) -> str:
+        """Extracts the first mandatory brace-balanced argument of `\\command`."""
+        m = re.search(rf"\\{command}\*?(?:\[[^\]]*\])?\s*\{{", text)
+        if not m:
+            return ""
+        open_idx = m.end() - 1
+        end_idx = cls._scan_balanced_braces(text, open_idx)
+        if end_idx == -1:
+            return ""
+        return text[open_idx + 1 : end_idx - 1]
+
+    @classmethod
+    def _strip_latex_commands(cls, text: str, spec: dict[str, int] | None = None) -> str:
+        """Removes LaTeX commands and their optional `[...]` / mandatory `{...}` arguments."""
+        cmd_spec = spec or cls._LATEX_STRIP_SPEC
+        if not text:
+            return text
+        cmd_names = "|".join(sorted(cmd_spec.keys(), key=len, reverse=True))
+        pattern = re.compile(rf"\\({cmd_names})\*?(?![a-zA-Z])")
+        out_parts: list[str] = []
+        n = len(text)
+        pos = 0
+        while pos < n:
+            m = pattern.search(text, pos)
+            if not m:
+                out_parts.append(text[pos:])
+                break
+            out_parts.append(text[pos : m.start()])
+            cmd = m.group(1)
+            arg_count = cmd_spec.get(cmd, 1)
+            cursor = m.end()
+            # Skip optional [ ... ] arguments (e.g., \renewcommand*{\foo}[1]{bar})
+            for _ in range(2):
+                while cursor < n and text[cursor] in " \t":
+                    cursor += 1
+                if cursor < n and text[cursor] == "[":
+                    end_b = text.find("]", cursor + 1)
+                    if end_b != -1 and end_b - cursor < 160:
+                        cursor = end_b + 1
+                    else:
+                        break
+                else:
+                    break
+            # Consume up to `arg_count` mandatory {...} brace groups
+            consumed_args = 0
+            while consumed_args < arg_count:
+                scan = cursor
+                while scan < n and text[scan] in " \t\n\r":
+                    scan += 1
+                if scan < n and text[scan] == "{":
+                    end_brace = cls._scan_balanced_braces(text, scan)
+                    if end_brace != -1:
+                        cursor = end_brace
+                        consumed_args += 1
+                        continue
+                break
+            pos = cursor
+        return "".join(out_parts)
+
+    @classmethod
+    def _unwrap_macro_once(cls, text: str, macros: tuple[str, ...]) -> str:
+        r"""Unwraps `\macro{content}` -> `content` cleanly even with nested braces."""
+        cmd_names = "|".join(macros)
+        pattern = re.compile(rf"\\({cmd_names})\*?(?:\[[^\]]*\])?\s*\{{")
+        out: list[str] = []
+        pos = 0
+        n = len(text)
+        while pos < n:
+            m = pattern.search(text, pos)
+            if not m:
+                out.append(text[pos:])
+                break
+            out.append(text[pos : m.start()])
+            open_idx = m.end() - 1
+            end_idx = cls._scan_balanced_braces(text, open_idx)
+            if end_idx == -1:
+                out.append(text[m.start() : m.end()])
+                pos = m.end()
+                continue
+            inner = text[open_idx + 1 : end_idx - 1]
+            # \href{url}{display_text} -> keep display_text
+            if m.group(1) == "href":
+                scan = end_idx
+                while scan < n and text[scan] in " \t\n\r":
+                    scan += 1
+                if scan < n and text[scan] == "{":
+                    end2 = cls._scan_balanced_braces(text, scan)
+                    if end2 != -1:
+                        out.append(text[scan + 1 : end2 - 1])
+                        pos = end2
+                        continue
+            out.append(inner)
+            pos = end_idx
+        return "".join(out)
+
     def parse_latex_source(
         self,
         tex_content: str,
@@ -292,18 +455,18 @@ class AcademicPaperParser:
 
         title = title_hint.strip()
         if not title:
-            m_title = re.search(r"\\title\*?(?:\[[^\]]*\])?\{(.*?)\}", cleaned_tex, re.DOTALL)
-            if m_title:
-                title = re.sub(r"\\[a-zA-Z]+\*?|\{|\}", " ", m_title.group(1))
+            raw_title = self._extract_first_command_arg(cleaned_tex, "title")
+            if raw_title:
+                title = re.sub(r"\\[a-zA-Z]+\*?|\{|\}", " ", raw_title)
                 title = re.sub(r"\s+", " ", title).strip()
         if not title:
             title = "Untitled LaTeX Paper"
 
         authors = authors_hint.strip()
         if not authors:
-            m_auth = re.search(r"\\author\*?\{(.*?)\}", cleaned_tex, re.DOTALL)
-            if m_auth:
-                authors = re.sub(r"\\and\b", ", ", m_auth.group(1))
+            raw_auth = self._extract_first_command_arg(cleaned_tex, "author")
+            if raw_auth:
+                authors = re.sub(r"\\and\b", ", ", raw_auth)
                 authors = re.sub(r"\\[a-zA-Z]+\*?|\{|\}", " ", authors)
                 authors = re.sub(r"\s+", " ", authors).strip()[:300]
 
@@ -311,6 +474,19 @@ class AcademicPaperParser:
         doc_match = re.search(r"\\begin\{document\}(.*?)\\end\{document\}", cleaned_tex, re.DOTALL)
         if doc_match:
             body = doc_match.group(1)
+
+        # Strip XML metadata & teaser blocks before structural slicing
+        body = re.sub(r"\\begin\{CCSXML\}.*?\\end\{CCSXML\}", "\n", body, flags=re.DOTALL)
+        body = re.sub(r"\\begin\{teaserfigure\}.*?\\end\{teaserfigure\}", "\n", body, flags=re.DOTALL)
+
+        # Strip LaTeX frontmatter (\title, \author, \affiliation, \email, \maketitle)
+        # appearing inside \begin{document} before the abstract or first section.
+        abs_m = re.search(r"\\begin\{abstract\}", body)
+        sec_m = re.search(r"\\section\*?\s*\{", body)
+        if abs_m:
+            body = body[abs_m.start() :]
+        elif sec_m:
+            body = body[sec_m.start() :]
 
         # Normalize abstract environment
         body = re.sub(
@@ -320,7 +496,7 @@ class AcademicPaperParser:
             flags=re.DOTALL,
         )
 
-        # Convert sections / subsections to Markdown headings
+        # Convert sections / subsections / paragraphs to Markdown headings
         section_num = 0
 
         def _repl_section(match: re.Match[str]) -> str:
@@ -334,6 +510,16 @@ class AcademicPaperParser:
         body = re.sub(
             r"\\subsection\*?\{([^{}]+)\}",
             lambda m: f"\n\n### {re.sub(r'[{}]', '', m.group(1)).strip()}\n\n",
+            body,
+        )
+        body = re.sub(
+            r"\\subsubsection\*?\{([^{}]+)\}",
+            lambda m: f"\n\n### {re.sub(r'[{}]', '', m.group(1)).strip()}\n\n",
+            body,
+        )
+        body = re.sub(
+            r"\\paragraph\*?\{([^{}]+)\}",
+            lambda m: f"\n\n**{re.sub(r'[{}]', '', m.group(1)).strip()}.** ",
             body,
         )
 
@@ -358,7 +544,12 @@ class AcademicPaperParser:
             body,
             flags=re.DOTALL,
         )
-        body = re.sub(r"\\\[(.*?)\\\]", lambda m: f"\n\n$$\n{m.group(1).strip()}\n$$\n\n", body, flags=re.DOTALL)
+        body = re.sub(
+            r"\\\[(.*?)\\\]",
+            lambda m: f"\n\n$$\n{m.group(1).strip()}\n$$\n\n",
+            body,
+            flags=re.DOTALL,
+        )
 
         # Isolate bibliography / references
         bib_split = re.split(
@@ -369,18 +560,90 @@ class AcademicPaperParser:
         main_body = bib_split[0]
         refs_body = bib_split[1] if len(bib_split) > 1 else ""
 
-        # Extract LaTeX tables if PDF tables were not provided
+        # Extract LaTeX tables BEFORE stripping figure/table environments from prose
         latex_tables = self._extract_latex_tables(main_body)
         merged_tables = list(pdf_tables) if pdf_tables else latex_tables
 
-        # Clean common LaTeX formatting macros while keeping math
+        # Clean LaTeX formatting macros & cross-refs while protecting $$...$$ display math
         def _clean_latex_prose(src: str) -> str:
-            out = re.sub(r"\\(?:textbf|textit|emph|texttt|mathrm|text)\{([^{}]*)\}", r"\1", src)
-            out = re.sub(r"\\(?:cite|citep|citet|ref|eqref|label)\{([^}]*)\}", r"[\1]", out)
-            out = re.sub(r"\\item\b", "\n- ", out)
-            out = re.sub(r"\\begin\{(?:itemize|enumerate|center|figure\*?|table\*?)\}", "\n", out)
-            out = re.sub(r"\\end\{(?:itemize|enumerate|center|figure\*?|table\*?)\}", "\n", out)
+            protected_eqs: list[str] = []
+
+            def _protect_eq(m: re.Match[str]) -> str:
+                token = f"__SCALPEL_EQ_{len(protected_eqs)}__"
+                protected_eqs.append(m.group(0))
+                return token
+
+            out = re.sub(r"\$\$.*?\$\$", _protect_eq, src, flags=re.DOTALL)
+            out = re.sub(r"\\begin\{(?:figure|table)\*?\}[\s\S]*?\\end\{(?:figure|table)\*?\}", "\n", out)
+            out = self._strip_latex_commands(out)
+
+            # Replace readable prose cross-references instead of leaking [sec:...] keys
+            out = re.sub(
+                r"(?:Sections?|Sec\.?)\s*~?\s*\\(?:ref|eqref|autoref|Cref|cref)\{[^}]*\}",
+                "this section",
+                out,
+            )
+            out = re.sub(
+                r"(?:Figures?|Fig\.?)\s*~?\s*\\(?:ref|autoref|Cref|cref)\{[^}]*\}",
+                "the figure",
+                out,
+            )
+            out = re.sub(
+                r"(?:Tables?|Tbl\.?)\s*~?\s*\\(?:ref|autoref|Cref|cref)\{[^}]*\}",
+                "the table",
+                out,
+            )
+            out = re.sub(
+                r"(?:Equations?|Eq\.?)\s*~?\s*\\(?:ref|eqref|autoref|Cref|cref)\{[^}]*\}",
+                "the equation",
+                out,
+            )
+            out = re.sub(
+                r"~?\\(?:cite|citep|citet|citealp|citealt|ref|eqref|autoref|Cref|cref|label)\*?(?:\[[^\]]*\])?\{[^}]*\}",
+                "",
+                out,
+            )
+            out = re.sub(r"\\item\b(?:\[[^\]]*\])?", "\n- ", out)
+            out = re.sub(
+                r"\\(?:begin|end)\{(?:itemize|enumerate|description|center|quote|flushleft|flushright|minipage)\}",
+                "\n",
+                out,
+            )
+
+            unwrap_macros = (
+                "textbf",
+                "textit",
+                "emph",
+                "texttt",
+                "mathrm",
+                "text",
+                "textsc",
+                "underline",
+                "url",
+                "href",
+            )
+            for _ in range(4):
+                updated = self._unwrap_macro_once(out, unwrap_macros)
+                if updated == out:
+                    break
+                out = updated
+
+            out = (
+                out.replace(r"\%", "%")
+                .replace(r"\&", "&")
+                .replace(r"\_", "_")
+                .replace(r"\$", "$")
+                .replace(r"\#", "#")
+                .replace("~", " ")
+                .replace("``", '"')
+                .replace("''", '"')
+            )
+            out = re.sub(r"[ \t]+([,.;:!?])", r"\1", out)
+            out = re.sub(r"[ \t]{2,}", " ", out)
             out = re.sub(r"\n{3,}", "\n\n", out)
+
+            for idx, eq_block in enumerate(protected_eqs):
+                out = out.replace(f"__SCALPEL_EQ_{idx}__", eq_block)
             return out.strip()
 
         raw_md = _clean_latex_prose(main_body)

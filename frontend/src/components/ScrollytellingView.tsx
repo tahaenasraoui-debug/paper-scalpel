@@ -99,12 +99,13 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
     return () => observer.disconnect();
   }, [storyboard]);
 
+  const directorLlm = settings.useSeparateVideoModel ? settings.videoCoder : settings.analysis;
+
   const handleGenerateAiStoryboard = async () => {
     setDrafting(true);
     setErrorMsg("");
     try {
-      const llm = settings.useSeparateVideoModel ? settings.videoCoder : settings.analysis;
-      const sb = await api.generateStoryboard(paper.paper_id, llm, {
+      const sb = await api.generateStoryboard(paper.paper_id, directorLlm, {
         target_duration_sec: 120,
         style_preset: "arxiv_obsidian",
         use_llm: true,
@@ -126,10 +127,40 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
     setRenderLogs([]);
     setCompletedJobId(null);
     try {
-      await api.saveStoryboard(paper.paper_id, storyboard);
-      const coderCfg = settings.useSeparateVideoModel ? settings.videoCoder : settings.analysis;
+      let activeSb = storyboard;
+      if ((activeSb.generation_mode ?? "heuristic") === "heuristic") {
+        setRenderLogs([
+          {
+            step: "director",
+            status: "info",
+            progress: 0.02,
+            message: `Upgrading offline draft via AI Director (${directorLlm.model_name})...`,
+          },
+        ]);
+        try {
+          activeSb = await api.generateStoryboard(paper.paper_id, directorLlm, {
+            target_duration_sec: activeSb.target_duration_sec || 120,
+            style_preset: activeSb.style_preset || "arxiv_obsidian",
+            use_llm: true,
+          });
+          setStoryboard(activeSb);
+          await onPaperUpdated();
+        } catch (dirErr) {
+          const msg = dirErr instanceof Error ? dirErr.message : String(dirErr);
+          setRenderLogs((prev) => [
+            ...prev,
+            {
+              step: "director",
+              status: "warning",
+              progress: 0.04,
+              message: `AI Director unavailable (${msg}); rendering cleaned offline visual storyboard.`,
+            },
+          ]);
+        }
+      }
+      await api.saveStoryboard(paper.paper_id, activeSb);
       const { job_id } = await api.startVideoRender(paper.paper_id, {
-        coder_llm: coderCfg,
+        coder_llm: directorLlm,
         vision_llm: settings.useVisionQaModel ? settings.visionQa : null,
         render_config: {
           quality: "low",
@@ -202,8 +233,24 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
               ) : (
                 <Sparkles className="w-3.5 h-3.5" />
               )}
-              <span>Enhance Visual Story ({settings.analysis.model_name})</span>
+              <span>Enhance Visual Story ({directorLlm.model_name})</span>
             </button>
+
+            {storyboard && (
+              <span
+                className={`px-2 py-1 rounded border font-mono text-[10px] ${
+                  storyboard.generation_mode === "ai"
+                    ? "border-accent/60 bg-accent/10 text-accent"
+                    : "border-border bg-surface text-muted"
+                }`}
+              >
+                {storyboard.generation_mode === "ai"
+                  ? "AI-Directed Storyboard"
+                  : storyboard.generation_mode === "demo"
+                  ? "Canonical Demo"
+                  : "Offline Draft"}
+              </span>
+            )}
 
             <button
               type="button"
@@ -283,9 +330,22 @@ export const ScrollytellingView: React.FC<ScrollytellingViewProps> = ({
                       <p className="text-xs text-muted mb-3">{sc.subtitle}</p>
                     )}
 
-                    <p className="text-sm text-ink/90 leading-relaxed mb-3">
-                      {sc.narration}
-                    </p>
+                    {sc.beats && sc.beats.length > 0 ? (
+                      <div className="space-y-2 mb-3">
+                        {sc.beats.map((bt, bIdx) => (
+                          <div key={bIdx} className="text-sm text-ink/90 leading-relaxed">
+                            <span className="font-mono text-[10px] text-accent mr-1.5">
+                              B{bIdx + 1}
+                            </span>
+                            <span>{bt.narration}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-ink/90 leading-relaxed mb-3">
+                        {sc.narration}
+                      </p>
+                    )}
 
                     {sc.visual.equations.length > 0 && (
                       <div className="my-3 p-3 rounded-lg border border-border bg-canvas/80 overflow-x-auto">

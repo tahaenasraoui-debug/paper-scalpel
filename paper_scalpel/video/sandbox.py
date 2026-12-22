@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import os
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -127,6 +128,52 @@ def validate_manim_ast(code: str) -> list[str]:
     return violations
 
 
+def extract_clean_traceback(stderr: str, stdout: str = "") -> str:
+    """
+    Strips ANSI color codes and Manim/Rich box-drawing borders to surface the actual
+    Python / LaTeX exception line and offending scene frame for self-healing repair.
+    """
+    combined = "\n".join(part for part in (stderr, stdout) if part and part.strip())
+    if not combined:
+        return ""
+
+    no_ansi = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", combined)
+    cleaned_lines: list[str] = []
+    for raw_ln in no_ansi.splitlines():
+        trimmed = raw_ln.strip()
+        if not trimmed or any(ch in trimmed for ch in ("╭", "╮", "╰", "╯")):
+            continue
+        if re.fullmatch(r"[─┬┴┼═╔╗╚╝║\s]+", trimmed):
+            continue
+        # Remove outer and column-divider Rich box bars cleanly
+        stripped = trimmed.strip("│║ ").replace("│", " ").replace("║", " ")
+        stripped = re.sub(r"\s{2,}", " ", stripped).strip()
+        if stripped:
+            cleaned_lines.append(stripped)
+
+    if not cleaned_lines:
+        return no_ansi.strip()[-600:]
+
+    exc_pattern = re.compile(
+        r"^(?:[A-Za-z_]*?(?:Error|Exception|Warning)|! LaTeX Error|SyntaxError|ValueError|"
+        r"NameError|TypeError|AttributeError|IndexError|KeyError|ZeroDivisionError|"
+        r"RuntimeError|ImportError)\b"
+    )
+    exc_indices = [i for i, ln in enumerate(cleaned_lines) if exc_pattern.search(ln)]
+    if exc_indices:
+        last_exc = exc_indices[-1]
+        start = max(0, last_exc - 10)
+        end = min(len(cleaned_lines), last_exc + 3)
+        selected = cleaned_lines[start:end]
+        # Pin any offending ScalpelScene line if it appeared slightly earlier
+        scene_frames = [
+            ln for ln in cleaned_lines[:start] if "Scalpel" in ln or ".py:" in ln
+        ][-2:]
+        return "\n".join([*scene_frames, *selected])
+
+    return "\n".join(cleaned_lines[-18:])
+
+
 def build_sandbox_env(work_dir: Path) -> dict[str, str]:
     """
     Constructs a strictly stripped environment dictionary for the Manim subprocess.
@@ -179,8 +226,7 @@ def render_scene_sandboxed(
 
     work_dir.mkdir(parents=True, exist_ok=True)
     kit_file = work_dir / "scalpel_kit.py"
-    if not kit_file.exists():
-        kit_file.write_text(SCALPEL_KIT_SOURCE, encoding="utf-8")
+    kit_file.write_text(SCALPEL_KIT_SOURCE, encoding="utf-8")
 
     scene_file = work_dir / f"{class_name}.py"
     scene_file.write_text(code, encoding="utf-8")
@@ -225,7 +271,7 @@ def render_scene_sandboxed(
         )
 
     if proc.returncode != 0:
-        err_tail = "\n".join((proc.stderr or proc.stdout or "").splitlines()[-22:])
+        err_tail = extract_clean_traceback(proc.stderr or "", proc.stdout or "")
         return SandboxRenderResult(
             ok=False,
             mp4_path=None,
