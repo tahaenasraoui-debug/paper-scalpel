@@ -27,16 +27,27 @@ from paper_scalpel.video.schema import (
     StylePreset,
 )
 
-_CODE_SYSTEM_PROMPT = """You are an expert Manim Community (v0.19) Python animator.
-Write a clean, self-contained scene file subclassing `ScalpelScene` from `scalpel_kit`.
+_CODE_SYSTEM_PROMPT = """You are a 3Blue1Brown / arXivisual Manim Community (v0.19) choreographer.
+Write a clean, self-contained scene subclassing `ScalpelScene` from `scalpel_kit`.
 
-STRICT SECURITY & QUALITY RULES:
+STRICT SECURITY & SYNTAX RULES:
 1. Allowed imports ONLY: `from scalpel_kit import ScalpelScene`, `from manim import ...`, `import math`, `import numpy as np`.
-2. NEVER import `os`, `sys`, `subprocess`, `pathlib`, `shutil`, `socket`, or call `open()`, `eval()`, `exec()`, `getattr()`.
+2. NEVER import `os`, `sys`, `subprocess`, `pathlib`, `shutil`, `socket`, or call `open()`, `eval()`, `exec()`, `getattr()`, `hasattr()`.
 3. Subclass `ScalpelScene` with exact class name `{class_name}` and `STYLE_PRESET = "{style_preset}"`.
-4. Always use `self.add_header(...)`, `self.add_citation_footer(...)`, and end with `self.pad_to_duration({duration:.2f})` so the video matches narration audio duration.
-5. Prefer `self.safe_math(...)`, `self.animate_bullets(...)`, `self.animate_equations(...)`, `self.animate_flow_diagram(...)`, `self.animate_bar_chart(...)`, and `self.animate_callout(...)` so elements never overlap or clip outside the 16:9 frame.
-6. Output ONLY raw Python code inside a ```python ... ``` block (or plain Python), no prose.
+4. Always start with `self.add_header(...)` and `self.add_citation_footer(...)`, and end with `self.pad_to_duration({duration:.2f})`.
+5. DYNAMIC VISUAL CHOREOGRAPHY (ZERO STATIC SLIDES):
+   - You have layout-safe 3B1B engines on `ScalpelScene` AND all Manim primitives (`MoveAlongPath`, `Indicate`, `Circumscribe`, `Transform`, `ReplacementTransform`, `LaggedStart`, `Axes`, `Square`, `Dot`, `Arrow`, `SurroundingRectangle`):
+     * `self.animate_concept_split(left_dict, right_dict, transform_label=..., beats=..., beat_durations=...)`
+     * `self.animate_dataflow_packets(nodes, edges, beats=..., beat_durations=...)`
+     * `self.animate_equation_walkthrough(equations, steps=..., beats=..., beat_durations=...)`
+     * `self.animate_matrix_grid(spec_dict, beats=..., beat_durations=...)`
+     * `self.animate_scaling_curve(spec_dict, beats=..., beat_durations=...)`
+     * `self.animate_bar_chart(items, chart_title=..., beats=..., beat_durations=...)`
+     * `self.animate_key_takeaways(points, callout=..., beats=..., beat_durations=...)`
+     * `self.show_beat_caption(text)` & `self._run(*anims, run_time=...)`
+   - NEVER dump paragraph text on screen and wait silently for >3s! Every narration beat must trigger a clear visual transformation, highlight, packet motion, or curve trace.
+   - Keep visual elements strictly inside x in [-6.3, 6.3] and y in [-2.4, 2.4] so nothing overlaps headers or captions.
+6. Output ONLY raw Python code inside ```python ... ``` (no prose).
 """
 
 _VISION_QA_SYSTEM = """You inspect 3 keyframes (20%, 50%, 80%) of a rendered 16:9 Manim explainer scene.
@@ -90,12 +101,14 @@ class ManimSceneCoder:
         audio_duration_sec: float,
         engine: HybridLLMEngine | None,
         use_llm_coder: bool = True,
+        beat_durations: list[float] | None = None,
     ) -> str:
         if not use_llm_coder or engine is None:
             return synthesize_template_scene_code(
                 scene,
                 style_preset=style_preset,
                 target_duration_sec=audio_duration_sec,
+                beat_durations=beat_durations,
             )
 
         class_name = build_scene_class_name(scene.scene_id)
@@ -103,16 +116,23 @@ class ManimSceneCoder:
             scene,
             style_preset=style_preset,
             target_duration_sec=audio_duration_sec,
+            beat_durations=beat_durations,
         )
         sys_prompt = _CODE_SYSTEM_PROMPT.format(
             class_name=class_name,
             style_preset=style_preset,
             duration=audio_duration_sec,
         )
+        beat_info = (
+            f"Measured Audio Beat Durations (seconds): {beat_durations}\n"
+            if beat_durations
+            else ""
+        )
         user_prompt = (
             f"Target Scene Spec (JSON):\n{json.dumps(scene.model_dump(), indent=2)}\n\n"
-            f"Target Audio Duration: {audio_duration_sec:.2f} seconds\n\n"
-            f"Reference working ScalpelScene implementation (enhance animations cleanly without breaking layout):\n"
+            f"Total Audio Duration: {audio_duration_sec:.2f} seconds\n"
+            f"{beat_info}\n"
+            f"Layout-safe choreographed base implementation (you may enrich animations or keep these beat-synced ScalpelScene primitives cleanly inside safe bounds):\n"
             f"```python\n{reference_impl}```"
         )
         raw = engine.complete_text(sys_prompt, user_prompt, max_tokens=2048)
@@ -126,6 +146,7 @@ class ManimSceneCoder:
         style_preset: StylePreset,
         audio_duration_sec: float,
         engine: HybridLLMEngine,
+        beat_durations: list[float] | None = None,
     ) -> str:
         class_name = build_scene_class_name(scene.scene_id)
         sys_prompt = _CODE_SYSTEM_PROMPT.format(
@@ -137,8 +158,9 @@ class ManimSceneCoder:
             f"The Manim scene `{class_name}` failed validation or rendering.\n\n"
             f"ERROR SUMMARY:\n{error_summary}\n\n"
             f"BROKEN CODE:\n```python\n{broken_code}\n```\n\n"
+            f"Measured Beat Durations: {beat_durations or [audio_duration_sec]}\n"
             f"Fix the issue completely (keep `ScalpelScene` inheritance, exact class name `{class_name}`, "
-            f"no forbidden imports, and `self.pad_to_duration({audio_duration_sec:.2f})`). Output ONLY Python code."
+            f"no forbidden imports/calls like getattr/hasattr, and `self.pad_to_duration({audio_duration_sec:.2f})`). Output ONLY Python code."
         )
         raw = engine.complete_text(sys_prompt, user_prompt, max_tokens=2048)
         return _strip_python_fences(raw)
@@ -185,6 +207,7 @@ class ManimSceneCoder:
         vision_engine: HybridLLMEngine | None = None,
         emit: Callable[[RenderEvent], None] | None = None,
         base_progress: float = 0.2,
+        beat_durations: list[float] | None = None,
     ) -> tuple[SandboxRenderResult, str, SceneRenderReport]:
         class_name = build_scene_class_name(scene.scene_id)
         used_llm = bool(render_cfg.use_llm_coder and coder_engine is not None)
@@ -198,6 +221,7 @@ class ManimSceneCoder:
                     audio_duration_sec=audio_duration_sec,
                     engine=coder_engine,
                     use_llm_coder=True,
+                    beat_durations=beat_durations,
                 )
             except Exception as exc:
                 used_llm = False
@@ -211,7 +235,7 @@ class ManimSceneCoder:
                             progress=base_progress,
                             message=(
                                 f"{scene.scene_id}: LLM coder unavailable ({exc}); "
-                                "using verified ScalpelScene template."
+                                "using verified ScalpelScene choreography."
                             ),
                         )
                     )
@@ -219,12 +243,14 @@ class ManimSceneCoder:
                     scene,
                     style_preset=style_preset,
                     target_duration_sec=audio_duration_sec,
+                    beat_durations=beat_durations,
                 )
         else:
             code = synthesize_template_scene_code(
                 scene,
                 style_preset=style_preset,
                 target_duration_sec=audio_duration_sec,
+                beat_durations=beat_durations,
             )
 
         attempts = 0
@@ -284,6 +310,7 @@ class ManimSceneCoder:
                                 style_preset,
                                 audio_duration_sec,
                                 coder_engine,
+                                beat_durations=beat_durations,
                             )
                             continue
                         except Exception as exc:
@@ -326,6 +353,7 @@ class ManimSceneCoder:
                         style_preset=style_preset,
                         audio_duration_sec=audio_duration_sec,
                         engine=coder_engine,
+                        beat_durations=beat_durations,
                     )
                 except Exception as exc:
                     if emit:
@@ -340,11 +368,12 @@ class ManimSceneCoder:
                         )
                     break
 
-        # Deterministic safe fallback so users always get a clean rendered video
+        # Deterministic safe fallback so users always get a clean animated video
         fallback_code = synthesize_template_scene_code(
             scene,
             style_preset=style_preset,
             target_duration_sec=audio_duration_sec,
+            beat_durations=beat_durations,
         )
         if code.strip() != fallback_code.strip():
             if emit:

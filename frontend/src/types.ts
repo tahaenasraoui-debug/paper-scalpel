@@ -6,6 +6,16 @@ export type BeatType =
   | "benchmark"
   | "ablation"
   | "verdict";
+export type VisualKind =
+  | "auto"
+  | "concept_split"
+  | "dataflow_packets"
+  | "equation_walkthrough"
+  | "matrix_grid"
+  | "scaling_curve"
+  | "benchmark_bars"
+  | "key_takeaways";
+export type GenerationMode = "ai" | "heuristic" | "demo";
 
 export type AnalysisModuleId =
   | "executive_summary"
@@ -144,11 +154,63 @@ export interface ChartDatum {
   highlight: boolean;
 }
 
+export interface VisualBeat {
+  narration: string;
+  visual_cue?: string;
+  focus?: string;
+}
+
+export interface SplitSide {
+  heading: string;
+  badge?: string;
+  items: string[];
+}
+
+export interface ConceptSplitSpec {
+  left: SplitSide;
+  right: SplitSide;
+  transform_label?: string;
+}
+
+export interface MatrixGridSpec {
+  title?: string;
+  rows: number;
+  cols: number;
+  row_label?: string;
+  col_label?: string;
+  mode: "quantize" | "attention" | "prune" | "tile";
+  before_caption?: string;
+  after_caption?: string;
+}
+
+export interface EquationStep {
+  symbol: string;
+  meaning: string;
+}
+
+export interface CurveSeries {
+  label: string;
+  kind: "quadratic" | "linear" | "log" | "sqrt" | "sublinear";
+  highlight?: boolean;
+}
+
+export interface ScalingCurveSpec {
+  title?: string;
+  x_label?: string;
+  y_label?: string;
+  series: CurveSeries[];
+}
+
 export interface SceneVisualSpec {
+  visual_kind?: VisualKind;
   bullet_points: string[];
   equations: string[];
+  equation_steps?: EquationStep[];
   flow_nodes: FlowNode[];
   flow_edges: FlowEdge[];
+  concept_split?: ConceptSplitSpec | null;
+  matrix_grid?: MatrixGridSpec | null;
+  scaling_curve?: ScalingCurveSpec | null;
   chart_title: string;
   chart_items: ChartDatum[];
   callout: string;
@@ -160,6 +222,7 @@ export interface StoryboardScene {
   title: string;
   subtitle: string;
   narration: string;
+  beats?: VisualBeat[];
   duration_sec: number;
   citations: string[];
   visual: SceneVisualSpec;
@@ -170,6 +233,7 @@ export interface VideoStoryboard {
   arxiv_id: string | null;
   style_preset: StylePreset;
   target_duration_sec: number;
+  generation_mode?: GenerationMode;
   scenes: StoryboardScene[];
 }
 

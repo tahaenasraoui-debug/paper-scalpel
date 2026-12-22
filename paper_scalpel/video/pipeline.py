@@ -83,7 +83,15 @@ class VideoPipeline:
                 audio_results.append(ares)
 
             durations = [a.duration_sec for a in audio_results]
-            NarrationEngine.write_srt(scenes, durations, out_srt)
+            beat_durs_per_scene = [a.beat_durations for a in audio_results]
+            beat_txts_per_scene = [a.beat_texts for a in audio_results]
+            NarrationEngine.write_srt(
+                scenes,
+                durations,
+                out_srt,
+                beat_durations_per_scene=beat_durs_per_scene,
+                beat_texts_per_scene=beat_txts_per_scene,
+            )
 
             # Stage 2: Code generation + AST sandbox + ManimCE render + self-heal
             scene_codes: dict[str, str] = {}
@@ -103,6 +111,7 @@ class VideoPipeline:
                     vision_engine=vision_engine,
                     emit=_emit,
                     base_progress=base_prog,
+                    beat_durations=ares.beat_durations or None,
                 )
                 scene_codes[sc.scene_id] = final_code
                 reports.append(report)

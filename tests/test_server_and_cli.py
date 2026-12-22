@@ -89,6 +89,18 @@ def test_server_endpoints_end_to_end(tmp_path: Path) -> None:
     sb = sb_res.json()
     assert len(sb["scenes"]) == 5
 
+    # Honest 502 when AI Storyboard Director fails (never silently swapped)
+    with patch(
+        "paper_scalpel.server.StoryboardDirector.generate_storyboard",
+        side_effect=RuntimeError("model 'missing:latest' not found"),
+    ):
+        fail_res = client.post(
+            f"/api/papers/{pid}/video/storyboard",
+            json={"use_llm": True, "target_duration_sec": 90, "style_preset": "arxiv_obsidian"},
+        )
+        assert fail_res.status_code == 502
+        assert "AI Storyboard Director failed" in fail_res.json()["detail"]
+
     sb["scenes"][0]["title"] = "Edited Title"
     put_res = client.put(f"/api/papers/{pid}/video/storyboard", json=sb)
     assert put_res.status_code == 200

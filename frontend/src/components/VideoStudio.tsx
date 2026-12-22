@@ -95,8 +95,40 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
     setJobStatus("starting");
 
     try {
-      await api.saveStoryboard(paper.paper_id, storyboard);
+      let activeSb = storyboard;
       const coderCfg = settings.useSeparateVideoModel ? settings.videoCoder : settings.analysis;
+      if (useLlmCoder && (activeSb.generation_mode ?? "heuristic") === "heuristic") {
+        setRenderLogs([
+          {
+            step: "director",
+            status: "info",
+            progress: 0.02,
+            message: `Upgrading offline draft via AI Director (${coderCfg.model_name})...`,
+          },
+        ]);
+        try {
+          activeSb = await api.generateStoryboard(paper.paper_id, coderCfg, {
+            target_duration_sec: targetDuration,
+            style_preset: stylePreset,
+            use_llm: true,
+          });
+          setStoryboard(activeSb);
+          await onPaperUpdated();
+        } catch (dirErr) {
+          const msg = dirErr instanceof Error ? dirErr.message : String(dirErr);
+          setRenderLogs((prev) => [
+            ...prev,
+            {
+              step: "director",
+              status: "warning",
+              progress: 0.04,
+              message: `AI Director unavailable (${msg}); rendering cleaned offline storyboard.`,
+            },
+          ]);
+        }
+      }
+
+      await api.saveStoryboard(paper.paper_id, activeSb);
       const visionCfg = settings.useVisionQaModel ? settings.visionQa : null;
 
       const renderConfig: RenderConfigPayload = {
@@ -172,8 +204,24 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-border bg-surface hover:border-accent text-xs text-ink cursor-pointer"
           >
             <Wand2 className="w-3.5 h-3.5 text-accent" />
-            <span>Instant Heuristic Draft</span>
+            <span>Instant Offline Draft</span>
           </button>
+
+          {storyboard && (
+            <span
+              className={`px-2 py-1 rounded border font-mono text-[10px] ${
+                storyboard.generation_mode === "ai"
+                  ? "border-accent/60 bg-accent/10 text-accent"
+                  : "border-border bg-surface text-muted"
+              }`}
+            >
+              {storyboard.generation_mode === "ai"
+                ? "AI-Directed Storyboard"
+                : storyboard.generation_mode === "demo"
+                ? "Canonical Demo"
+                : "Offline Draft"}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2 text-xs">
@@ -220,7 +268,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
           </p>
           <p className="text-[11px] text-muted max-w-lg mx-auto">
             Click <strong className="text-ink">Generate Storyboard (BYO AI)</strong> or{" "}
-            <strong className="text-ink">Instant Heuristic Draft</strong> above to build a
+            <strong className="text-ink">Instant Offline Draft</strong> above to build a
             citation-grounded storyboard. Preview instantly on the zero-install Web Canvas or
             render a synced 1080p ManimCE MP4 with TTS narration.
           </p>

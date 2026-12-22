@@ -151,3 +151,48 @@ def test_pdf_spatial_table_captions_and_figure_extraction() -> None:
     assert len(parsed.figures) == 1
     assert parsed.figures[0].page_number == 1
     assert "Figure 1" in parsed.figures[0].caption
+
+
+def test_parse_latex_strips_acm_frontmatter_labels_and_citations() -> None:
+    acm_tex = r"""
+    \documentclass[sigconf]{acmart}
+    \begin{document}
+    \title{Interface-Aware KV Cache Quantization}
+    \author{Jiahao Zheng, Yifan Qin}
+    \affiliation{
+      \institution{University of Notre Dame, Notre Dame, IN, USA}
+      \country{USA}
+    }
+    \email{{\{jzheng7, yqin3\}@nd.edu}}
+    \renewcommand{\shortauthors}{Zheng et al.}
+    \maketitle
+    \begin{abstract}
+    Holding a quantized KV cache in NVM removes transfer bottlenecks by 25\% while keeping retrieval stable~\cite{kivi_2024}.
+    \end{abstract}
+    \keywords{KV cache, NVM quantization}
+    \ccsdesc[500]{Computer systems organization~Architecture}
+    \section{Methodology}
+    \subsection{Model-Specific Handling}
+    \label{sec:m-bias}
+    The codebooks of Section~\ref{sec:m-codebook} assume centered inputs. Qwen2.5~\cite{qwen25_2024} adds a projection bias $\boldsymbol{\beta}$.
+    \begin{equation}
+    \tilde{\mathbf{x}} = \frac{\mathbf{H}\mathbf{x}}{\lVert \mathbf{H}\mathbf{x} \rVert}
+    \end{equation}
+    \end{document}
+    """
+    parsed = AcademicPaperParser().parse_latex_source(acm_tex, arxiv_id="2609.05764")
+    abs_txt = parsed.sections.get("Abstract", "")
+    meth_txt = parsed.sections.get("Methodology", "")
+
+    for bad_token in (r"\title", r"\author", r"\affiliation", r"\institution", r"\email", r"\renewcommand", r"\maketitle", r"\keywords", r"\ccsdesc", "jzheng7"):
+        assert bad_token not in abs_txt
+        assert bad_token not in meth_txt
+
+    assert "25%" in abs_txt
+    assert r"25\%" not in abs_txt
+    assert "[sec:" not in meth_txt
+    assert "[qwen25_2024]" not in meth_txt
+    assert "~" not in abs_txt
+    assert "~" not in meth_txt
+    assert len(parsed.equations) == 1
+    assert r"\mathbf{H}" in parsed.equations[0].latex
