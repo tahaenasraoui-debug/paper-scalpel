@@ -7,7 +7,7 @@ Paper Scalpel uses a language model to analyse research papers, then checks the 
 
 ![Paper Scalpel analysing the Mamba paper](docs/assets/analysis.png)
 
-*A real run on [Mamba](https://arxiv.org/abs/2312.00752) with `qwen2.5:7b` on a 3 GB GPU, shown as it came out. Paper by Gu and Dao, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).*
+*A real run on [Mamba](https://arxiv.org/abs/2312.00752) with `qwen2.5:7b` on a 3 GB GPU, with the model's text unedited. It wrote a score of 1.00 for five different tasks. None of them is in the tables or figures it cites, so all five are marked. Paper by Gu and Dao, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).*
 
 ## Why check citations?
 

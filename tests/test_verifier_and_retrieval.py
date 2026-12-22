@@ -198,3 +198,9 @@ def test_numbers_without_a_citation_are_listed_as_unsourced() -> None:
     ]
     assert report.numbers_total == 0
     assert "no citation" in report.summary()
+
+
+def test_a_score_with_more_decimals_than_the_paper_prints_is_not_backed() -> None:
+    paper = _paged_paper()
+    report = CitationVerifier.verify("Ours scores 1.00, up from 74.1 with 0.20 noise [Table 1, Sec. 3].", paper)
+    assert {i.citation: i.status for i in report.items if i.kind == "number"} == {"1.00": "check", "74.1": "found", "0.20": "check"}
