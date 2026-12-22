@@ -548,7 +548,8 @@ class PaperAnalyzer:
 
         PDF tables without row lines often arrive with several rows merged into one, which
         pairs a model with another model's number. Those rows are left out, and so is any
-        table where they are the majority.
+        table where they are the majority. A column with no name of its own is left out too,
+        because nothing says what its numbers measure.
         """
         charts: list[dict[str, object]] = []
         for tbl in paper.tables:
@@ -560,6 +561,7 @@ class PaperAnalyzer:
             if len(headers) < 2 or not data_rows:
                 continue
 
+            unnamed = {h for h in headers if not h or re.fullmatch(r"Col ?\d+", h) or headers.count(h) > 1}
             rows_out: list[dict[str, object]] = []
             numeric_cols: set[str] = set()
             merged_rows = 0
@@ -575,8 +577,8 @@ class PaperAnalyzer:
                 row_obj: dict[str, object] = {"label": label[:40]}
                 for idx, value in enumerate(values, start=1):
                     m = _NUM_CELL_RE.match(value)
-                    if m:
-                        col_name = headers[idx] or f"Col {idx}"
+                    col_name = headers[idx]
+                    if m and col_name not in unnamed:
                         row_obj[col_name] = float(m.group(1).replace(",", ""))
                         numeric_cols.add(col_name)
                 if len(row_obj) > 1:
@@ -607,7 +609,7 @@ class PaperAnalyzer:
     ) -> str:
         timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         lines = [
-            f"# Deep Technical Teardown: {paper.title}",
+            f"# {paper.title}",
             "",
             f"- **Analyzed Model:** `{model_name}`",
             f"- **Execution Strategy:** `{strategy_name}`",

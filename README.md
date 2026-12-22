@@ -33,6 +33,7 @@ Run it yourself with `python eval/citation_eval.py`. The papers, labels and plan
 - It does not judge whether the cited text supports the claim, only that the source and the number are there.
 - Numbers without a citation are marked but not checked. Single digits are skipped.
 - Table and figure numbers are matched against the whole page, so a wrong number can match something nearby.
+- Many PDF tables are read with several rows merged into one. Those rows are left out of charts and videos, so most papers get no charts.
 - It needs a PDF with a text layer. If it cannot read a paper's section numbers, it says so.
 
 ## Quickstart
@@ -74,9 +75,9 @@ scalpel video 2312.00752 --no-llm --tts silent --out mamba.mp4
 - **Side-by-side comparison** of two to four papers.
 - **Explainer videos** made with [Manim](https://www.manim.community/), with narration and subtitles. Without a model, a video uses only the paper's own text, equations and table values.
 
-![Two scenes from the generated Mamba video](docs/assets/video.gif)
+![Three scenes from the generated Mamba video](docs/assets/video.gif)
 
-*Two scenes from a video of the Mamba paper made without a model, shortened and sped up.*
+*Three scenes from a video of the Mamba paper made without a model, shortened and sped up.*
 
 ## Security
 
