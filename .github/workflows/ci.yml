@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, feat/v2-scalpel-studio]
+    branches: [main]
   pull_request:
 
 jobs:
@@ -33,6 +33,34 @@ jobs:
 
       - name: Run unit tests
         run: pytest
+
+  scene-isolation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install bubblewrap and Manim system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap ffmpeg libcairo2-dev libpango1.0-dev pkg-config
+          # Ubuntu 24.04 blocks unprivileged sandboxes by default.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -e ".[dev,video]"
+
+      - name: Check that isolation works here
+        run: python -c "from paper_scalpel.video.sandbox import isolation_available as ok; assert ok()"
+
+      - name: Run isolation tests
+        run: pytest tests/test_video_sandbox.py
 
   frontend-typecheck-and-build:
     runs-on: ubuntu-latest
