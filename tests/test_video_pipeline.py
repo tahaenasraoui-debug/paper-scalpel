@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from paper_scalpel.models import ExtractedEquation, ExtractedTable, ParsedPaper
 from paper_scalpel.video.coder import ManimSceneCoder
 from paper_scalpel.video.composer import VideoComposer
@@ -15,6 +17,12 @@ from paper_scalpel.video.narrator import (
 )
 from paper_scalpel.video.sandbox import SandboxRenderResult, extract_clean_traceback
 from paper_scalpel.video.schema import RenderConfig, StoryboardScene, VisualBeat
+
+
+@pytest.fixture(autouse=True)
+def _pretend_isolation_works(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rendering is mocked in this file, so the tests should not depend on bwrap."""
+    monkeypatch.setattr("paper_scalpel.video.coder.isolation_available", lambda: True)
 
 
 def _demo_paper() -> ParsedPaper:
@@ -295,3 +303,31 @@ def test_beat_audio_sync_and_clean_rich_traceback(tmp_path: Path) -> None:
     extracted = extract_clean_traceback(rich_err)
     assert "NameError: name 'bad_obj' is not defined" in extracted
     assert "╭" not in extracted and "│" not in extracted
+
+
+def test_coder_uses_templates_and_skips_the_model_without_isolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("paper_scalpel.video.coder.isolation_available", lambda: False)
+    engine = MagicMock()
+    events = []
+    scene = StoryboardScene(
+        scene_id="scene_1", beat_type="hook", title="T", narration="N.", duration_sec=5.0
+    )
+    with patch(
+        "paper_scalpel.video.coder.render_scene_sandboxed",
+        return_value=SandboxRenderResult(ok=True, mp4_path=tmp_path / "a.mp4", stdout="", stderr=""),
+    ) as render:
+        _, _, report = ManimSceneCoder.render_scene_with_healing(
+            scene=scene,
+            style_preset="3b1b_dark",
+            audio_duration_sec=5.0,
+            work_dir=tmp_path,
+            render_cfg=RenderConfig(tts_mode="silent", use_llm_coder=True),
+            coder_engine=engine,
+            emit=events.append,
+        )
+    engine.complete_text.assert_not_called()
+    assert render.call_args.kwargs["trusted"] is True
+    assert report.used_fallback_template is True
+    assert any("bubblewrap" in ev.message for ev in events)

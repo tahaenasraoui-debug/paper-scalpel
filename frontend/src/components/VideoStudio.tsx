@@ -396,7 +396,7 @@ export const VideoStudio: React.FC<VideoStudioProps> = ({
                     True ManimCE + FFmpeg Video Renderer
                   </h4>
                   <p className="text-[10px] text-muted">
-                    AST-sandboxed execution · Self-healing traceback repair · Audio-first TTS sync
+                    AI-written scenes run isolated, or fall back to built-in templates
                   </p>
                 </div>
               </div>

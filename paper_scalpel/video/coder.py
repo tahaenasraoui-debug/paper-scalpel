@@ -14,7 +14,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 from paper_scalpel.llm_engine import HybridLLMEngine
-from paper_scalpel.video.sandbox import SandboxRenderResult, render_scene_sandboxed
+from paper_scalpel.video.sandbox import (
+    ISOLATION_HELP,
+    SandboxRenderResult,
+    isolation_available,
+    render_scene_sandboxed,
+)
 from paper_scalpel.video.scene_kit import (
     build_scene_class_name,
     synthesize_template_scene_code,
@@ -213,6 +218,20 @@ class ManimSceneCoder:
         used_llm = bool(render_cfg.use_llm_coder and coder_engine is not None)
         used_fallback_template = False
 
+        if used_llm and not isolation_available():
+            used_llm = False
+            used_fallback_template = True
+            if emit:
+                emit(
+                    RenderEvent(
+                        step="llm_coder",
+                        status="warning",
+                        scene_id=scene.scene_id,
+                        progress=base_progress,
+                        message=f"{scene.scene_id}: using the built-in template. {ISOLATION_HELP}",
+                    )
+                )
+
         if used_llm and coder_engine is not None:
             try:
                 code = cls.generate_initial_code(
@@ -276,6 +295,7 @@ class ManimSceneCoder:
                 class_name=class_name,
                 work_dir=work_dir,
                 quality=render_cfg.quality,
+                trusted=not used_llm,
             )
             last_res = res
 
@@ -391,6 +411,7 @@ class ManimSceneCoder:
                 class_name=class_name,
                 work_dir=work_dir,
                 quality=render_cfg.quality,
+                trusted=True,
             )
             report = SceneRenderReport(
                 scene_id=scene.scene_id,

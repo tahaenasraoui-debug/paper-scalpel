@@ -1,14 +1,19 @@
 """
 paper_scalpel/video/sandbox.py
-AST static security gate and stripped-environment subprocess executor for ManimCE.
-Prevents arbitrary code execution escapes and prevents parent API key leakage.
+Runs ManimCE scenes in an isolated subprocess.
+
+The security boundary is bubblewrap (`bwrap`): no network, no home folder, and only the
+scene's own work folder is writable. AI-written code never runs without it. The AST check
+is a fast first filter that gives the model useful errors; it is not a boundary by itself.
 """
 
 from __future__ import annotations
 
 import ast
+import functools
 import os
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -113,7 +118,9 @@ def validate_manim_ast(code: str) -> list[str]:
             if node.attr.startswith("__") and node.attr.endswith("__"):
                 violations.append(f"Forbidden dunder attribute access '.{node.attr}'.")
         elif isinstance(node, ast.Name):
-            if node.id in FORBIDDEN_NAMES or (
+            if node.id in FORBIDDEN_CALLS:
+                violations.append(f"Forbidden builtin '{node.id}'.")
+            elif node.id in FORBIDDEN_NAMES or (
                 node.id.startswith("__") and node.id.endswith("__")
             ):
                 violations.append(f"Forbidden dunder identifier '{node.id}'.")
@@ -190,7 +197,65 @@ def build_sandbox_env(work_dir: Path) -> dict[str, str]:
         "MANIM_DISABLE_CACHING": "1",
         "LC_ALL": "C.UTF-8",
         "LANG": "C.UTF-8",
+        # Equations come from papers and models: stop LaTeX reading outside the work folder.
+        "openin_any": "p",
+        "openout_any": "p",
+        "shell_escape": "f",
     }
+
+
+ISOLATION_HELP = (
+    "AI-written scenes need bubblewrap (bwrap) isolation, which is not available here. "
+    "On Linux, install the 'bubblewrap' package."
+)
+
+
+@functools.lru_cache(maxsize=1)
+def isolation_available() -> bool:
+    """True when bwrap is installed and this system lets it create a sandbox."""
+    bwrap = shutil.which("bwrap")
+    if not sys.platform.startswith("linux") or bwrap is None:
+        return False
+    try:
+        probe = subprocess.run(
+            [bwrap, "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "true"],
+            capture_output=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return probe.returncode == 0
+
+
+def _python_paths() -> list[str]:
+    """Folders the current interpreter needs, including each symlink a virtualenv goes through."""
+    paths = {sys.prefix, sys.base_prefix, sys.exec_prefix, sys.base_exec_prefix}
+    exe = Path(sys.executable)
+    while exe.is_symlink():
+        exe = exe.parent / os.readlink(exe)
+        paths.add(str(exe.parent))
+    return sorted(p for p in paths if p != "/" and not p.startswith("/usr/") and p != "/usr")
+
+
+def build_isolated_command(cmd: list[str], work_dir: Path, env: dict[str, str]) -> list[str]:
+    """Wraps `cmd` so it sees only system files, Python and `work_dir`, with no network."""
+    wrapped = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv"]
+    wrapped += ["--ro-bind", "/usr", "/usr"]
+    for name in ("/bin", "/sbin", "/lib", "/lib64"):
+        path = Path(name)
+        if path.is_symlink():
+            wrapped += ["--symlink", os.readlink(path), name]
+        elif path.exists():
+            wrapped += ["--ro-bind", name, name]
+    for name in ("/etc/fonts", "/etc/texmf", "/var/lib/texmf", "/etc/alternatives", "/etc/ld.so.cache"):
+        wrapped += ["--ro-bind-try", name, name]
+    wrapped += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+    for name in _python_paths():
+        wrapped += ["--ro-bind", name, name]
+    wrapped += ["--bind", str(work_dir), str(work_dir), "--chdir", str(work_dir)]
+    for key, value in env.items():
+        wrapped += ["--setenv", key, value]
+    return [*wrapped, "--", *cmd]
 
 
 def _apply_posix_rlimits(cpu_seconds: int) -> None:
@@ -208,11 +273,18 @@ def render_scene_sandboxed(
     work_dir: Path,
     quality: VideoQuality = "low",
     timeout_sec: int = 120,
+    trusted: bool = False,
 ) -> SandboxRenderResult:
     """
-    Validates AST security rules, writes `scalpel_kit.py` and `scene.py` inside `work_dir`,
-    and executes ManimCE inside a stripped-environment subprocess.
+    Renders one scene. Pass `trusted=True` only for code from our own templates: those may
+    run without bwrap where it is missing. Everything else is refused there.
     """
+    isolated = isolation_available()
+    if not isolated and not trusted:
+        return SandboxRenderResult(
+            ok=False, mp4_path=None, stdout="", stderr="", error_summary=ISOLATION_HELP
+        )
+
     violations = validate_manim_ast(code)
     if violations:
         return SandboxRenderResult(
@@ -224,6 +296,7 @@ def render_scene_sandboxed(
             violations=violations,
         )
 
+    work_dir = work_dir.resolve()
     work_dir.mkdir(parents=True, exist_ok=True)
     kit_file = work_dir / "scalpel_kit.py"
     kit_file.write_text(SCALPEL_KIT_SOURCE, encoding="utf-8")
@@ -250,6 +323,8 @@ def render_scene_sandboxed(
     ]
 
     safe_env = build_sandbox_env(work_dir)
+    if isolated:
+        cmd = build_isolated_command(cmd, work_dir, safe_env)
 
     try:
         proc = subprocess.run(
