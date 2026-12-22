@@ -8,6 +8,7 @@ equation extraction, canonical section segmentation, and bibliography stripping.
 from __future__ import annotations
 
 import base64
+import html
 import re
 
 import fitz  # PyMuPDF
@@ -51,6 +52,11 @@ def estimate_tokens(text: str) -> int:
             pass
     # Fallback: ~3.8 characters per token in dense technical/LaTeX text
     return max(1, int(len(text) / 3.8))
+
+
+def _unescape_cells(markdown: str) -> str:
+    """PyMuPDF escapes table text twice: "Pythia-1B" arrives as "Pythia&amp;#45;1B"."""
+    return html.unescape(html.unescape(markdown))
 
 
 class AcademicPaperParser:
@@ -221,7 +227,7 @@ class AcademicPaperParser:
                 write_images=False,
                 table_strategy="lines_strict",
             )
-            raw_md = self._normalize_equations_and_whitespace(raw_md)
+            raw_md = self._normalize_equations_and_whitespace(_unescape_cells(raw_md))
 
             tables = self._extract_all_tables(doc, raw_md, page_texts=page_texts)
             figures = self._extract_figures(doc) if extract_figures else []
@@ -988,7 +994,7 @@ class AcademicPaperParser:
             used_captions: set[int] = set()
             for tbl in page_tables:
                 try:
-                    md_table = tbl.to_markdown().strip()
+                    md_table = _unescape_cells(tbl.to_markdown()).strip()
                 except Exception:
                     continue
 
