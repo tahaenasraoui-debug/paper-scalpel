@@ -96,18 +96,24 @@ export interface BenchmarkChart {
   rows: Array<Record<string, string | number>>;
 }
 
+/** missing: the paper has no such section or table. check: not found, may still be right. */
+export type CheckStatus = "found" | "missing" | "check";
+
 export interface VerificationItem {
   citation: string;
   kind: "section" | "equation" | "table" | "figure" | "number";
-  status: "verified" | "unverified";
+  status: CheckStatus;
   reason: string;
+  group: string;
 }
 
 export interface VerificationReport {
-  faithfulness_score: number;
-  total_citations: number;
-  verified_count: number;
-  unverified_count: number;
+  verdict: "nothing_to_check" | "missing_references" | "needs_review" | "all_found";
+  references_total: number;
+  references_found: number;
+  references_missing: number;
+  numbers_total: number;
+  numbers_found: number;
   missing_data_disclosures: number;
   items: VerificationItem[];
 }

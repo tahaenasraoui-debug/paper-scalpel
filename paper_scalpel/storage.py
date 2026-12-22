@@ -463,6 +463,15 @@ class WorkspaceStore:
                 ),
             )
 
+    def fail_interrupted_render_jobs(self) -> None:
+        """Render jobs live in the server process, so any left open died with the last one."""
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE render_jobs SET status='failed', error=?, updated_at=? "
+                "WHERE status IN ('queued', 'running')",
+                ("The server stopped before this video finished.", self._now_iso()),
+            )
+
     def get_render_job(self, job_id: str) -> dict[str, object] | None:
         with self._lock, self._connect() as conn:
             row = conn.execute(
