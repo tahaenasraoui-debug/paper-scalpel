@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 
 @dataclass
@@ -50,35 +50,68 @@ class PaperChunk:
 class VerificationItem:
     citation: str
     kind: str  # "section" | "equation" | "table" | "figure" | "number"
-    status: str  # "verified" | "unverified"
+    status: str  # "found" | "missing" | "check"
     reason: str = ""
+    group: str = ""  # text of the bracket the item came from
 
 
 @dataclass
 class VerificationReport:
-    faithfulness_score: int
-    total_citations: int
-    verified_count: int
-    unverified_count: int
-    missing_data_disclosures: int
+    missing_data_disclosures: int = 0
     items: list[VerificationItem] = field(default_factory=list)
+
+    def _count(self, *, number: bool, status: str | None = None) -> int:
+        return sum(
+            (it.kind == "number") == number and status in (None, it.status) for it in self.items
+        )
+
+    @property
+    def references_total(self) -> int:
+        return self._count(number=False)
+
+    @property
+    def references_missing(self) -> int:
+        return self._count(number=False, status="missing")
+
+    @property
+    def references_found(self) -> int:
+        return self._count(number=False, status="found")
+
+    @property
+    def numbers_total(self) -> int:
+        return self._count(number=True)
+
+    @property
+    def numbers_found(self) -> int:
+        return self._count(number=True, status="found")
+
+    @property
+    def verdict(self) -> str:
+        """One of "nothing_to_check", "missing_references", "needs_review", "all_found"."""
+        if not self.items:
+            return "nothing_to_check"
+        if self.references_missing:
+            return "missing_references"
+        return "needs_review" if any(it.status == "check" for it in self.items) else "all_found"
+
+    def summary(self) -> str:
+        if not self.items:
+            return "Nothing to check: no citations found"
+        text = f"{self.references_found}/{self.references_total} references exist"
+        if self.numbers_total:
+            text += f", {self.numbers_found}/{self.numbers_total} numbers found in their cited source"
+        return text
 
     def to_dict(self) -> dict[str, object]:
         return {
-            "faithfulness_score": self.faithfulness_score,
-            "total_citations": self.total_citations,
-            "verified_count": self.verified_count,
-            "unverified_count": self.unverified_count,
+            "verdict": self.verdict,
+            "references_total": self.references_total,
+            "references_found": self.references_found,
+            "references_missing": self.references_missing,
+            "numbers_total": self.numbers_total,
+            "numbers_found": self.numbers_found,
             "missing_data_disclosures": self.missing_data_disclosures,
-            "items": [
-                {
-                    "citation": it.citation,
-                    "kind": it.kind,
-                    "status": it.status,
-                    "reason": it.reason,
-                }
-                for it in self.items
-            ],
+            "items": [asdict(it) for it in self.items],
         }
 
 

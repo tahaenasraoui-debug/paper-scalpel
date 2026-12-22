@@ -51,25 +51,79 @@ def _sample_paper() -> ParsedPaper:
     )
 
 
-def test_citation_verifier_flags_verified_and_unverified() -> None:
+def _paged_paper() -> ParsedPaper:
+    """A small paper as a PDF text layer gives it, with axis ticks and a numbered list as noise."""
     paper = _sample_paper()
-    report_md = (
-        "FlashScalpel targets memory bottlenecks [Sec. 1] using Eq. 1 [Eq. 1]. "
-        "It scores 78.5 on MMLU [Table 1], while training GPU hours are Not reported in paper. "
-        "Hallucinated reference [Table 99] and [Eq. 42] should be flagged."
-    )
-    rep = CitationVerifier.verify(report_md, paper)
-    assert rep.total_citations >= 5
-    assert rep.verified_count >= 3
-    assert rep.unverified_count >= 2
-    assert rep.missing_data_disclosures == 1
+    paper.page_texts = [
+        "1\nIntroduction\nAttention is slow.\n2\nMethod\n2.1\nSparse Routing\nWe keep 256 tokens.\n"
+        "y = Wx\n(1)\n2.2\nTraining\nWe train for 12 hours on 4,096 GPUs.\n",
+        "3\nExperiments\n0.2\n0.4\n3.1\nResults\nTable 1: MMLU scores.\nBase 74.1\nOurs 78.5\n"
+        "Figure 1: Latency.\n",
+        "References\n[1] A paper. 2020.\nA\nAnnotators\n4. Ada Lovelace\n5. Alan Turing\n",
+    ]
+    return paper
 
-    statuses = {item.citation: item.status for item in rep.items}
-    assert statuses["Sec. 1"] == "verified"
-    assert statuses["Eq. 1"] == "verified"
-    assert statuses["Table 1"] == "verified"
-    assert statuses["Table 99"] == "unverified"
-    assert statuses["Eq. 42"] == "unverified"
+
+def _statuses(markdown: str, paper: ParsedPaper) -> dict[str, str]:
+    return {i.citation: i.status for i in CitationVerifier.verify(markdown, paper).items}
+
+
+def test_existing_references_are_found_and_invented_ones_are_missing() -> None:
+    real = "[Sec. 2.1] [Sec. 3.1] [Appendix A] [Table 1] [Fig. 1] [Eq. (1)]"
+    fake = "[Sec. 1.99] [Sec. 2.3] [Sec. 4] [Sec. 5] [Appendix B] [Table 2] [Fig. 9] [Eq. 42]"
+    assert set(_statuses(real, _paged_paper()).values()) == {"found"}
+    assert set(_statuses(fake, _paged_paper()).values()) == {"missing"}
+
+
+def test_every_reference_in_a_list_is_checked() -> None:
+    got = _statuses("Shown in [Sec. 2.1, 2.9, Tables 1 and 7].", _paged_paper())
+    assert got == {"Sec. 2.1": "found", "Sec. 2.9": "missing", "Tables 1": "found", "Tables 7": "missing"}
+
+
+def test_numbers_are_checked_against_the_cited_source_only() -> None:
+    paper = _paged_paper()
+    assert _statuses("It scores 78.5 on MMLU [Table 1].", paper)["78.5"] == "found"
+    assert _statuses("It scores 99.9 on MMLU [Table 1].", paper)["99.9"] == "check"
+    # 256 is in the paper, but in section 2.1 rather than 2.2.
+    assert _statuses("It keeps 256 tokens [Sec. 2.2].", paper)["256"] == "check"
+    assert _statuses("It keeps 256 tokens [Sec. 2].", paper)["256"] == "found"
+    assert _statuses("It uses 4096 GPUs [Sec. 2.2].", paper)["4096"] == "found"
+
+
+def test_model_names_and_exponents_are_not_treated_as_claims() -> None:
+    items = CitationVerifier.verify("GPT-4 and ResNet50 cost $10^{18}$ [Sec. 2.1].", _paged_paper()).items
+    assert [i.citation for i in items if i.kind == "number"] == ["10"]
+
+
+def test_table_rows_are_checked_row_by_row() -> None:
+    md = "| MMLU | 78.5 | [Table 1] |\n| GSM8K | 61.3 | [Table 1] |"
+    got = _statuses(md, _paged_paper())
+    assert (got["78.5"], got["61.3"]) == ("found", "check")
+
+
+def test_report_without_citations_has_nothing_to_check() -> None:
+    for text in ("", "Everything here is invented."):
+        report = CitationVerifier.verify(text, _paged_paper())
+        assert report.verdict == "nothing_to_check"
+        assert report.items == []
+
+
+def test_unreadable_section_numbers_are_not_called_missing() -> None:
+    paper = _paged_paper()
+    paper.page_texts = ["Introduction\nA paper without numbered sections.\n"]
+    report = CitationVerifier.verify("A claim [Sec. 3].", paper)
+    assert report.verdict == "needs_review"
+
+
+def test_verdict_and_counts_for_a_mixed_report() -> None:
+    report = CitationVerifier.verify(
+        "It scores 78.5 [Table 1]. Training cost is Not reported in paper. See [Table 99].",
+        _sample_paper(),
+    )
+    assert report.verdict == "missing_references"
+    assert (report.references_total, report.references_missing) == (2, 1)
+    assert (report.numbers_total, report.numbers_found) == (1, 1)
+    assert report.missing_data_disclosures == 1
 
 
 def test_bm25_retriever_surfaces_equations_and_tables() -> None:
@@ -105,7 +159,7 @@ def test_workspace_store_roundtrip(tmp_path: Path) -> None:
         "executive_summary",
         "Summary [Sec. 1].",
         telemetry={"model": "qwen2.5:7b"},
-        verification={"faithfulness_score": 100},
+        verification={"verdict": "all_found"},
     )
     analyses = store.get_analyses(pid)
     assert analyses["executive_summary"]["content"] == "Summary [Sec. 1]."

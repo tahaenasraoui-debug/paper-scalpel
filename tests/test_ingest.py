@@ -196,3 +196,31 @@ def test_parse_latex_strips_acm_frontmatter_labels_and_citations() -> None:
     assert "~" not in meth_txt
     assert len(parsed.equations) == 1
     assert r"\mathbf{H}" in parsed.equations[0].latex
+
+
+def test_latex_headings_are_numbered_like_the_printed_paper() -> None:
+    tex = r"""\begin{document}
+\begin{abstract}We study routing.\end{abstract}
+\section{Introduction} Text.
+\section*{Acknowledgments} Thanks.
+\section{Method} Text.
+\subsection{Routing} Text.
+\subsubsection{Details} Text.
+\subsection{Training} Text.
+\appendix
+\section{Proofs} Text.
+\subsection{Lemma} Text.
+\end{document}"""
+    md = AcademicPaperParser().parse_latex_source(tex).raw_markdown
+    headings = [ln.lstrip("# ") for ln in md.splitlines() if ln.startswith("##")]
+    assert headings == [
+        "Abstract",
+        "1. Introduction",
+        "Acknowledgments",
+        "2. Method",
+        "2.1. Routing",
+        "2.1.1. Details",
+        "2.2. Training",
+        "A. Proofs",
+        "A.1. Lemma",
+    ]

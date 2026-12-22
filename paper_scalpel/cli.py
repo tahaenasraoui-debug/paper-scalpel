@@ -178,10 +178,10 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
         full_txt = "".join(chunks)
         results[mod.value] = full_txt
         report = CitationVerifier.verify(full_txt, paper)
-        print(
-            f"\n[Audit] Faithfulness={report.faithfulness_score}% "
-            f"({report.verified_count}/{report.total_citations} verified)"
-        )
+        print(f"\n[Audit] {report.summary()}")
+        for item in report.items:
+            if item.status != "found":
+                print(f"  - {item.status}: {item.reason}")
 
     if args.out:
         md_out = PaperAnalyzer.export_to_markdown(
