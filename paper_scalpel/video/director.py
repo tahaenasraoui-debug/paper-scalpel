@@ -123,7 +123,8 @@ def _shorten_words(text: str, max_words: int = 8, max_chars: int = 72) -> str:
 
 
 def _split_clean_sentences(text: str, min_words: int = 5) -> list[str]:
-    clean = sanitize_for_tts(text)
+    without_headings = re.sub(r"(?m)^\s*#{1,6}\s.*$", "", text or "")
+    clean = sanitize_for_tts(without_headings)
     if not clean:
         return []
     parts = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean) if len(s.split()) >= min_words]
