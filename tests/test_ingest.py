@@ -231,17 +231,26 @@ def test_latex_headings_take_the_numbers_printed_in_the_pdf() -> None:
 \section{Introduction} Text.
 \section{Cut From The Final Paper} Text.
 \section{A Method With A Title That Wraps Across Lines} Text.
+\bibliography{refs}
 \appendix
 \section{Unpublished Notes} Text.
-\section{Proofs} Text.
+\subsection{Synthetic Tasks} Text.
+\section{Experimental Details} Text.
+\subsection{Synthetic Tasks} Text.
 \end{document}"""
-    pages = ["1\nIntroduction\nText.\n2\nA Method With A Title That\nWraps Across Lines\nText.\nA\nProofs\nText.\n"]
+    pages = [
+        "1\nIntroduction\nText.\n2\nA Method With A Title That\nWraps Across Lines\nText.\n"
+        "References\nA\nExperimental Details\nText.\nA.1\nSynthetic Tasks\nText.\n"
+    ]
     md = AcademicPaperParser().parse_latex_source(tex, page_texts=pages).raw_markdown
     headings = [ln.lstrip("# ") for ln in md.splitlines() if ln.startswith("##")]
     assert headings == [
         "1. Introduction",
         "Cut From The Final Paper",
         "2. A Method With A Title That Wraps Across Lines",
+        "References",
         "Unpublished Notes",
-        "A. Proofs",
+        "Synthetic Tasks",
+        "A. Experimental Details",
+        "A.1. Synthetic Tasks",
     ]

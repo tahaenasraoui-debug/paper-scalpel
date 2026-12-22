@@ -640,10 +640,10 @@ class AcademicPaperParser:
             return out.strip()
 
         raw_md = _clean_latex_prose(main_body)
-        if page_texts:
-            raw_md = renumber_headings(raw_md, page_texts)
         if refs_body:
             raw_md = f"{raw_md}\n\n## References\n\n{_clean_latex_prose(refs_body)}"
+        if page_texts:
+            raw_md = renumber_headings(raw_md, page_texts)
 
         sections, references_text, cleaned_md = self._segment_and_strip_references(
             raw_md, strip_references=strip_references
