@@ -122,7 +122,7 @@ export function App() {
     } else if (list.length > 0 && !enterWorkspace) {
       // Populate library silently while keeping hero landing clean
       const detail = await api.getPaper(list[0].paper_id);
-      setActivePaper(detail);
+      setActivePaper((current) => current ?? detail);
     } else if (list.length === 0) {
       setActivePaper(null);
       setShowLanding(true);
@@ -166,7 +166,8 @@ export function App() {
   const refreshActivePaper = useCallback(async () => {
     if (!activePaper) return;
     const detail = await api.getPaper(activePaper.paper_id);
-    setActivePaper(detail);
+    // A long job can end after another paper was opened. Stay on that one.
+    setActivePaper((current) => (current?.paper_id === detail.paper_id ? detail : current));
   }, [activePaper]);
 
   const handleSaveSettings = (next: TaskSettings) => {

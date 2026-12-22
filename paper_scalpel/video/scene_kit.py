@@ -135,8 +135,8 @@ class ScalpelScene(Scene):
         clean = " ".join(str(text or "").split())
         if not clean:
             return
-        wrapped = textwrap.shorten(clean, width=88, placeholder="...")
-        new_cap = Text(wrapped, font_size=18, color=self.palette["muted"])
+        wrapped = textwrap.fill(textwrap.shorten(clean, width=165, placeholder="..."), width=86)
+        new_cap = Text(wrapped, font_size=18, color=self.palette["muted"], line_spacing=1.0)
         if new_cap.width > 9.2:
             new_cap.scale_to_fit_width(9.2)
         new_cap.move_to([-6.6, -3.42, 0.0], aligned_edge=LEFT)
@@ -146,6 +146,34 @@ class ScalpelScene(Scene):
         else:
             self._run(ReplacementTransform(self._caption_mob, new_cap), run_time=0.32)
             self._caption_mob = new_cap
+
+    def text_columns(
+        self,
+        columns: list[list[str]],
+        max_width: float,
+        max_height: float,
+        sizes: tuple[int, ...] = (28, 26, 24, 22, 20, 18, 16),
+    ) -> list[VGroup]:
+        """Sets every column in the largest one size that fits, wrapping to the full width."""
+        for size in sizes:
+            char_width = Text("n" * 40, font_size=size).width / 40
+            chars = max(12, int(max_width / char_width))
+            groups = []
+            for items in columns:
+                rows = [
+                    Text(textwrap.fill(str(it).strip(), width=chars), font_size=size, color=self.palette["text"], line_spacing=1.1)
+                    for it in items
+                    if str(it).strip()
+                ]
+                groups.append(VGroup(*rows).arrange(DOWN, aligned_edge=LEFT, buff=size * 0.019) if rows else VGroup())
+            if all(g.height <= max_height and g.width <= max_width for g in groups):
+                return groups
+        for g in groups:
+            if g.height > max_height:
+                g.scale_to_fit_height(max_height)
+            if g.width > max_width:
+                g.scale_to_fit_width(max_width)
+        return groups
 
     def add_header(self, title: str, badge: str = "", subtitle: str = "") -> VGroup:
         """Slide title. `badge` is accepted for older scene code and not drawn."""
@@ -214,7 +242,11 @@ class ScalpelScene(Scene):
         """Left Bottleneck vs Right Breakthrough animated split comparison."""
         p = self.palette
 
-        def _make_panel(spec: dict, x_pos: float, head_col: str):
+        left_items, right_items = self.text_columns(
+            [((side or {}).get("items") or [])[:3] for side in (left, right)], max_width=5.3, max_height=3.4
+        )
+
+        def _make_panel(spec: dict, items_grp: VGroup, x_pos: float, head_col: str):
             w = 5.3
             h = 3.25
             # Invisible frame: it only gives the column its size and place.
@@ -229,24 +261,13 @@ class ScalpelScene(Scene):
                 head.scale_to_fit_width(w)
             head.move_to(card.get_corner(UP + LEFT) + DOWN * 0.3, aligned_edge=LEFT)
 
-            item_rows = []
-            for raw_it in (spec.get("items") or [])[:3]:
-                wrapped = textwrap.fill(str(raw_it).strip(), width=34)
-                t_it = Text(wrapped, font_size=20, color=p["text"], line_spacing=1.12)
-                if t_it.width > w:
-                    t_it.scale_to_fit_width(w)
-                item_rows.append(t_it)
-
-            items_grp = VGroup(*item_rows).arrange(DOWN, aligned_edge=LEFT, buff=0.26) if item_rows else VGroup()
-            if items_grp.height > 2.4:
-                items_grp.scale_to_fit_height(2.4)
             if len(items_grp) > 0:
                 items_grp.next_to(head, DOWN, buff=0.30, aligned_edge=LEFT)
 
             return VGroup(card, head, items_grp), head
 
-        left_grp, left_card = _make_panel(left or {}, -3.95, p["muted"])
-        right_grp, right_card = _make_panel(right or {}, 3.95, p["accent"])
+        left_grp, left_card = _make_panel(left or {}, left_items, -3.95, p["muted"])
+        right_grp, right_card = _make_panel(right or {}, right_items, 3.95, p["accent"])
 
         bridge_arrow = Arrow(
             start=[-0.85, 0.10, 0.0],
@@ -653,16 +674,8 @@ class ScalpelScene(Scene):
     ) -> VGroup:
         """Sleek spotlighted verdict cards + final bottom-line banner."""
         p = self.palette
-        cards = []
-        for pt in (points or [])[:3]:
-            txt = Text(textwrap.fill(str(pt).strip(), width=66), font_size=26, color=p["text"], line_spacing=1.1)
-            if txt.width > 13.0:
-                txt.scale_to_fit_width(13.0)
-            cards.append(VGroup(txt))
-
-        stack = VGroup(*cards).arrange(DOWN, aligned_edge=LEFT, buff=0.42)
-        if stack.height > 2.9:
-            stack.scale_to_fit_height(2.9)
+        stack = self.text_columns([(points or [])[:3]], max_width=12.6, max_height=2.9 if callout else 4.2)[0]
+        cards = list(stack)
         stack.move_to([-6.6, 0.55 if callout else 0.15, 0.0], aligned_edge=LEFT)
 
         if beats and len(beats) > 0:

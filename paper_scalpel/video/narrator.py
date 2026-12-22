@@ -21,6 +21,8 @@ from paper_scalpel.video.schema import RenderConfig, StoryboardScene, TTSMode
 
 logger = logging.getLogger(__name__)
 
+EDGE_TIMEOUT_SEC = 20.0
+
 _FRONTMATTER_CMDS: dict[str, int] = {
     "title": 1,
     "author": 1,
@@ -362,9 +364,14 @@ class NarrationEngine:
 
         async def _save() -> None:
             comm = edge_tts.Communicate(text=text, voice=voice or "en-US-AndrewNeural")
-            await comm.save(str(out_mp3))
+            await asyncio.wait_for(comm.save(str(out_mp3)), EDGE_TIMEOUT_SEC)
 
-        _run_coro_sync(_save())
+        # The free service drops or stalls a request now and then, and the next one usually works.
+        try:
+            _run_coro_sync(_save())
+        except Exception as exc:
+            logger.info("Edge voice failed once, trying again: %r", exc)
+            _run_coro_sync(_save())
 
     @classmethod
     def _synthesize_openai_tts(
@@ -411,7 +418,7 @@ class NarrationEngine:
                     dur = probe_media_duration(mp3_path)
                     return mp3_path, dur, "edge", ""
             except Exception as exc:
-                logger.warning("Voice failed (%s): %s", config.tts_mode, exc)
+                logger.warning("Voice failed (%s): %r", config.tts_mode, exc)
                 est = cls.estimate_speech_seconds(clean_text, floor_sec=floor_sec)
                 dur = cls.synthesize_silent_wav(wav_path, est)
                 return (
@@ -428,7 +435,7 @@ class NarrationEngine:
                     dur = probe_media_duration(mp3_path)
                     return mp3_path, dur, "openai", ""
             except Exception as exc:
-                logger.warning("Voice failed (%s): %s", config.tts_mode, exc)
+                logger.warning("Voice failed (%s): %r", config.tts_mode, exc)
                 est = cls.estimate_speech_seconds(clean_text, floor_sec=floor_sec)
                 dur = cls.synthesize_silent_wav(wav_path, est)
                 return (
