@@ -87,8 +87,17 @@ def _is_citation(inner: str) -> bool:
     return bool(named) and named.group("name").strip().lower() in _SECTION_ALIASES
 
 
-def _source_values(text: str) -> set[float]:
-    return {_to_value(tok) for tok in _SOURCE_NUMBER_RE.findall(text)}
+def _decimals(token: str) -> int:
+    return len(token.partition(".")[2])
+
+
+def _source_values(text: str) -> dict[float, int]:
+    """Every number printed in a source, with the most decimals it is printed with."""
+    printed: dict[float, int] = {}
+    for token in _SOURCE_NUMBER_RE.findall(text):
+        value = _to_value(token)
+        printed[value] = max(printed.get(value, 0), _decimals(token))
+    return printed
 
 
 def _claims(markdown: str) -> list[str]:
@@ -197,12 +206,13 @@ class CitationVerifier:
         sources = [src for _, src in checked if src]
         if not sources:
             return []
-        values = set().union(*(_source_values(src) for src in sources))
+        printed = _source_values("\n".join(sources))
         cited = ", ".join(dict.fromkeys(item.citation for item, src in checked if src))
         group = next(item.group for item, src in checked if src)
         items: list[VerificationItem] = []
         for token in dict.fromkeys(claim_numbers(claim)):
-            ok = _to_value(token) in values
+            # A score of "1.00" is not backed by a stray "1" or an axis label "1.0" on the page.
+            ok = printed.get(_to_value(token), -1) >= _decimals(token)
             reason = f"{token} {'appears' if ok else 'was not found'} in {cited}"
             items.append(
                 VerificationItem(token, "number", "found" if ok else "check", reason, group, claim.strip())
