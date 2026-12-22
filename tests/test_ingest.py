@@ -267,3 +267,28 @@ def test_latex_layout_options_do_not_reach_the_prose() -> None:
     md = AcademicPaperParser().parse_latex_source(tex).raw_markdown
     assert "In this part we test the model." in md
     assert "arxiv" not in md and "leftmargin" not in md
+
+
+def test_the_papers_own_shortcuts_are_expanded() -> None:
+    tex = r"""\newcommand{\A}{\bm{A}}
+\newcommand{\dA}{\overline{\A}}
+\def\NAME{Mamba}
+\DeclareMathOperator*{\diag}{diag}
+\newcommand{\pair}[2]{(#1, #2)}
+\begin{document}
+\section{Method}
+\NAME{} is fast.
+\begin{equation}\label{eq:x} y = \A x + z^\dA + \diag(\Alpha) \end{equation}
+\end{document}"""
+    paper = AcademicPaperParser().parse_latex_source(tex)
+    assert "Mamba" in paper.raw_markdown
+    latex = paper.equations[0].latex
+    assert r"\boldsymbol{A} x + z^{\overline{\boldsymbol{A}}}" in latex
+    assert r"\operatorname{diag}(\Alpha)" in latex
+
+
+def test_nested_shortcuts_cannot_blow_up() -> None:
+    names = "abcdefghij"
+    defs = "".join(rf"\newcommand{{\{n}}}{{{(chr(92) + m) * 50}}}" for n, m in zip(names, names[1:], strict=False))
+    tex = defs + r"\begin{document}\section{X} \a \end{document}"
+    assert len(AcademicPaperParser().parse_latex_source(tex).raw_markdown) < 500_000

@@ -59,6 +59,41 @@ def _unescape_cells(markdown: str) -> str:
     return html.unescape(html.unescape(markdown))
 
 
+_SHORTCUT_RE = re.compile(
+    r"\\(?P<kind>newcommand|providecommand|def|DeclareMathOperator)\*?\s*\{?\s*\\(?P<name>[A-Za-z]+)\s*\}?\s*"
+    r"\{(?P<body>(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}"
+)
+
+
+def _expand_shortcuts(tex: str, body: str) -> str:
+    r"""
+    Replaces the paper's own argument-free macros with what they stand for. Left alone,
+    a matrix written as \A (for \bm{A}) is later dropped as an unknown command.
+    """
+    shortcuts: dict[str, str] = {}
+    for m in _SHORTCUT_RE.finditer(tex):
+        value = m.group("body").strip()
+        if m.group("kind") == "DeclareMathOperator":
+            value = rf"\operatorname{{{value}}}"
+        shortcuts[m.group("name")] = value
+    body = _SHORTCUT_RE.sub("", body)
+    if shortcuts:
+        names = "|".join(sorted(map(re.escape, shortcuts), key=len, reverse=True))
+        use_re = re.compile(rf"(?P<script>[\^_]\s*)?\\(?P<name>{names})(?![A-Za-z])")
+
+        def expand(m: re.Match[str]) -> str:
+            value = shortcuts[m.group("name")]
+            return f"{m.group('script')}{{{value}}}" if m.group("script") else value
+
+        limit = 2 * len(body) + 100_000  # definitions can nest, so a hostile file could grow without end
+        for _ in range(5):
+            growth = sum(len(shortcuts[m.group("name")]) for m in use_re.finditer(body))
+            if not growth or len(body) + growth > limit:
+                break
+            body = use_re.sub(expand, body)
+    return re.sub(r"\\bm(?![A-Za-z])", r"\\boldsymbol", body)
+
+
 class AcademicPaperParser:
     """
     Extracts structured Markdown, canonical sections, benchmark tables, figures,
@@ -464,6 +499,7 @@ class AcademicPaperParser:
         doc_match = re.search(r"\\begin\{document\}(.*?)\\end\{document\}", cleaned_tex, re.DOTALL)
         if doc_match:
             body = doc_match.group(1)
+        body = _expand_shortcuts(cleaned_tex, body)
 
         # Strip XML metadata & teaser blocks before structural slicing
         body = re.sub(r"\\begin\{CCSXML\}.*?\\end\{CCSXML\}", "\n", body, flags=re.DOTALL)
