@@ -28,7 +28,11 @@ from paper_scalpel.prompts import (
 from paper_scalpel.retrieval import BM25Retriever
 
 _QUERY_TOKEN_RE = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*")
-_NUM_CELL_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
+# A cell that holds one number, optionally with bold marks, "%" or "± error".
+_NUM_CELL_RE = re.compile(
+    r"^[*_\s]*([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|[+-]?\.\d+)\s*%?"
+    r"(?:\s*(?:±|\+/-)\s*\d*\.?\d+\s*%?)?[*_\s]*$"
+)
 
 _CHAT_STOPWORDS: frozenset[str] = frozenset(
     {
@@ -541,6 +545,10 @@ class PaperAnalyzer:
     def extract_structured_benchmarks(paper: ParsedPaper) -> list[dict[str, object]]:
         """
         Parses `paper.tables` Markdown into numeric chart series for interactive plots.
+
+        PDF tables without row lines often arrive with several rows merged into one, which
+        pairs a model with another model's number. Those rows are left out, and so is any
+        table where they are the majority.
         """
         charts: list[dict[str, object]] = []
         for tbl in paper.tables:
@@ -554,27 +562,30 @@ class PaperAnalyzer:
 
             rows_out: list[dict[str, object]] = []
             numeric_cols: set[str] = set()
+            merged_rows = 0
             for r_line in data_rows:
-                cells = [c.strip() for c in r_line.strip("|").split("|")]
-                if not cells:
+                cells = [c.strip().replace("−", "-") for c in r_line.strip("|").split("|")]
+                label = cells[0]
+                if not re.search(r"[^\W_]", label):
                     continue
-                label = cells[0] or "Row"
+                values = cells[1 : len(headers)]
+                if any(len(re.findall(r"\d+(?:[.,]\d+)*", v)) > 1 and not _NUM_CELL_RE.match(v) for v in values):
+                    merged_rows += 1
+                    continue
                 row_obj: dict[str, object] = {"label": label[:40]}
-                for idx in range(1, min(len(headers), len(cells))):
-                    col_name = headers[idx] or f"Col {idx}"
-                    cleaned_val = re.sub(r"[*,%±+−]", " ", cells[idx]).strip()
-                    m = _NUM_CELL_RE.search(cleaned_val)
+                for idx, value in enumerate(values, start=1):
+                    m = _NUM_CELL_RE.match(value)
                     if m:
-                        try:
-                            val = float(m.group(0))
-                            row_obj[col_name] = val
-                            numeric_cols.add(col_name)
-                        except ValueError:
-                            pass
+                        col_name = headers[idx] or f"Col {idx}"
+                        row_obj[col_name] = float(m.group(1).replace(",", ""))
+                        numeric_cols.add(col_name)
                 if len(row_obj) > 1:
                     rows_out.append(row_obj)
+            # One row is nothing to compare, and is usually a plot axis read as a table.
+            if len(rows_out) < 2 or merged_rows > len(rows_out):
+                continue
 
-            if rows_out and numeric_cols:
+            if numeric_cols:
                 charts.append(
                     {
                         "table_id": tbl.table_id,

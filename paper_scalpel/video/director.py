@@ -16,12 +16,9 @@ from paper_scalpel.video.schema import (
     BeatType,
     ChartDatum,
     ConceptSplitSpec,
-    CurveSeries,
     EquationStep,
     FlowEdge,
     FlowNode,
-    MatrixGridSpec,
-    ScalingCurveSpec,
     SceneVisualSpec,
     SplitSide,
     StoryboardScene,
@@ -45,7 +42,7 @@ STRICT RULES:
      1) Scene 1 (`hook`): `visual_kind="concept_split"` — contrast the bottleneck (`concept_split.left`) vs paper breakthrough (`concept_split.right`).
      2) Scene 2 (`architecture`): `visual_kind="dataflow_packets"` — 3 to 4 crisp stages (`flow_nodes`, `flow_edges`) with 2-4 word labels.
      3) Scene 3 (`equation`): `visual_kind="equation_walkthrough"` — 1 clean LaTeX expression in `equations` (no `$$` wrappers, no `\\label`) + 2 to 3 `equation_steps` (`symbol`, `meaning`).
-     4) Scene 4 (`benchmark` or `ablation`): `visual_kind="benchmark_bars"` ONLY when real numbers exist in EXTRACTED TABLES; otherwise `visual_kind="matrix_grid"` (for tensor/attention/KV-cache/quantization/tiling papers) or `visual_kind="scaling_curve"`.
+     4) Scene 4 (`benchmark` or `ablation`): `visual_kind="benchmark_bars"` ONLY when real numbers exist in EXTRACTED TABLES; otherwise `visual_kind="key_takeaways"` with what the paper says about its experiments.
      5) Scene 5 (`verdict`): `visual_kind="key_takeaways"` — 2 to 3 concise takeaway bullets (max 10 words each) + 1 short `callout`.
    - Keep on-screen text scannable (2-6 words per label).
 4. OUTPUT STRICT JSON ONLY matching this schema:
@@ -172,7 +169,7 @@ def _split_narration_into_beats(narration: str, target_beats: int = 2) -> list[V
 
 
 def _extract_equation_steps(latex_expr: str, paper_text: str) -> list[EquationStep]:
-    """Derives short readable symbol breakdowns from clean paper prose + LaTeX tokens."""
+    """Symbol meanings the paper itself gives ("where x denotes ..."), for symbols in the equation."""
     steps: list[EquationStep] = []
     seen_sym: set[str] = set()
 
@@ -185,135 +182,29 @@ def _extract_equation_steps(latex_expr: str, paper_text: str) -> list[EquationSt
     for m in where_matches:
         sym = m.group(1).strip()
         meaning = _shorten_words(m.group(2), max_words=7, max_chars=52)
-        if sym and meaning and sym not in seen_sym:
-            seen_sym.add(sym)
-            steps.append(EquationStep(symbol=sym, meaning=meaning))
-            if len(steps) >= 3:
-                return steps
-
-    # Common ML/Math symbol heuristics matched against actual equation tokens
-    catalog: list[tuple[str, str, str]] = [
-        (r"\\mathbf\{H\}|\bH\b", "H", "Orthogonal rotation matrix"),
-        (r"\\tilde\{x\}|\\tilde\{\\mathbf\{x\}\}", "x~", "Rotated normalized direction"),
-        (r"\br\b", "r", "Scalar vector magnitude norm"),
-        (r"\bQ\b|\\mathbf\{q\}", "Q", "Query representation"),
-        (r"\bK\b|\\mathbf\{k\}", "K", "Key representation"),
-        (r"\bV\b|\\mathbf\{v\}", "V", "Value payload vectors"),
-        (r"\\sqrt\{d_k\}", "sqrt(d_k)", "Dimension scaling factor"),
-        (r"\\phi", "phi", "Kernel feature map"),
-        (r"\\mathcal\{C\}|\bc_i\b", "C", "Quantization codebook centroids"),
-        (r"\bt_i\b", "t_i", "Decision threshold boundary"),
-        (r"\bp\(x\)", "p(x)", "Empirical feature distribution"),
-        (r"\\beta|\\boldsymbol\{\\beta\}", "beta", "Projection bias offset"),
-        (r"\\theta", "theta", "Trainable model parameters"),
-    ]
-    for pat, sym, meaning in catalog:
-        if sym not in seen_sym and re.search(pat, latex_expr):
+        in_equation = re.search(rf"(?<![A-Za-z]){re.escape(sym)}(?![A-Za-z])", latex_expr)
+        if in_equation and meaning and sym not in seen_sym:
             seen_sym.add(sym)
             steps.append(EquationStep(symbol=sym, meaning=meaning))
             if len(steps) >= 3:
                 break
 
-    if not steps:
-        steps = [
-            EquationStep(symbol="Input", meaning="Normalized state representation"),
-            EquationStep(symbol="Operator", meaning="Core mathematical mapping"),
-        ]
-    return steps[:3]
+    return steps
 
 
-def _derive_domain_matrix_spec(paper: ParsedPaper) -> MatrixGridSpec:
-    blob = f"{paper.title} {paper.sections.get('Abstract', '')} {paper.sections.get('Methodology', '')}".lower()
-    if any(k in blob for k in ("quantiz", "kv", "nvm", "bit", "codebook", "outlier")):
-        return MatrixGridSpec(
-            title="KV Cache Normalization & Quantization",
-            rows=4,
-            cols=6,
-            row_label="Tokens",
-            col_label="Channels",
-            mode="quantize",
-            before_caption="Outlier channels stretch fixed quantizer range",
-            after_caption="Normalized dense cells fit fixed-bit on-chip NVM",
-        )
-    if any(k in blob for k in ("prune", "sparse", "evict", "compress", "drop")):
-        return MatrixGridSpec(
-            title="Token & State Compression Map",
-            rows=4,
-            cols=6,
-            row_label="Heads",
-            col_label="Tokens",
-            mode="prune",
-            before_caption="Dense cache holds redundant token states",
-            after_caption="Low-saliency entries pruned cleanly",
-        )
-    if any(k in blob for k in ("tile", "sram", "flash", "block", "hbm", "memory")):
-        return MatrixGridSpec(
-            title="On-Chip Tiled Execution",
-            rows=4,
-            cols=6,
-            row_label="Queries",
-            col_label="Keys",
-            mode="tile",
-            before_caption="Large matrix stalls on slow memory bandwidth",
-            after_caption="Fused SRAM tiles stay compute-bound",
-        )
-    return MatrixGridSpec(
-        title="Token Interaction Matrix",
-        rows=4,
-        cols=6,
-        row_label="Queries",
-        col_label="Keys",
-        mode="attention",
-        before_caption="Unstructured dense interactions across sequence",
-        after_caption="Focused high-weight routing structure",
-    )
-
-
-def _derive_methodology_flow(paper: ParsedPaper) -> tuple[list[FlowNode], list[FlowEdge]]:
-    method = paper.sections.get("Methodology", "") or paper.sections.get("Introduction", "")
-    # Extract clean markdown subheadings (### ...) if present as pipeline stages
+def _method_headings(paper: ParsedPaper) -> list[str]:
+    """The paper's own subsection titles in its method section, without their numbers."""
     headings: list[str] = []
-    for raw_line in method.splitlines():
-        st = raw_line.strip()
-        if st.startswith("#"):
-            clean_h = _shorten_words(re.sub(r"^#+\s*", "", st), max_words=3, max_chars=24)
-            if clean_h and len(clean_h) >= 4 and clean_h not in headings:
-                headings.append(clean_h)
-        if len(headings) >= 4:
-            break
+    for m in re.finditer(r"(?m)^#{2,4}\s+(?:(?:\d+|[A-Z])(?:\.\d+)*\.\s+)?(.+)$", paper.sections.get("Methodology", "")):
+        title = _shorten_words(m.group(1), max_words=4, max_chars=28)
+        if len(title) >= 4 and title not in headings:
+            headings.append(title)
+    return headings[:4]
 
-    blob = f"{paper.title} {method} {paper.sections.get('Abstract', '')}".lower()
-    if len(headings) >= 3:
-        nodes = [
-            FlowNode(id=f"s{i+1}", label=h, sublabel=f"Stage {i+1}")
-            for i, h in enumerate(headings[:4])
-        ]
-    elif any(k in blob for k in ("kv", "quantiz", "codebook", "nvm")):
-        nodes = [
-            FlowNode(id="s1", label="KV States", sublabel="De-biased vectors"),
-            FlowNode(id="s2", label="Hadamard Rot", sublabel="Spread outliers"),
-            FlowNode(id="s3", label="Codebook Quant", sublabel="Fixed-range cells"),
-            FlowNode(id="s4", label="On-Chip NVM", sublabel="Zero metadata overhead"),
-        ]
-    elif any(k in blob for k in ("attention", "transformer", "routing", "kernel")):
-        nodes = [
-            FlowNode(id="s1", label="Token Embeds", sublabel="Q, K, V inputs"),
-            FlowNode(id="s2", label="Feature Map", sublabel="Compact projection"),
-            FlowNode(id="s3", label="Fusion Pass", sublabel="Sub-quadratic mix"),
-            FlowNode(id="s4", label="Output Logits", sublabel="Next token"),
-        ]
-    else:
-        sents = _split_clean_sentences(method, min_words=5)[:4]
-        labels = [_shorten_words(s, max_words=3, max_chars=22) for s in sents]
-        while len(labels) < 3:
-            labels.append(["Input State", "Core Transform", "Target Output"][len(labels)])
-        nodes = [FlowNode(id=f"s{i+1}", label=lbl, sublabel=f"Step {i+1}") for i, lbl in enumerate(labels[:4])]
 
-    edges = [
-        FlowEdge(src=nodes[i].id, dst=nodes[i + 1].id, label=["feed", "transform", "store", "emit"][i % 4])
-        for i in range(len(nodes) - 1)
-    ]
-    return nodes, edges
+def _printed_table_name(chart: dict[str, object]) -> str:
+    m = re.match(r"\s*(Table\s+[A-Z]?\.?\d+)", str(chart.get("caption", "")))
+    return m.group(1) if m else f"p. {chart.get('page_number')}"
 
 
 def _sanitize_storyboard(sb: VideoStoryboard, mode: str | None = None) -> VideoStoryboard:
@@ -517,7 +408,7 @@ class StoryboardDirector:
             f"# TARGET DURATION: {target_duration_sec} seconds (5 distinct scenes)\n\n"
             f"## CLEAN PAPER SECTIONS\n" + "\n\n".join(sections_digest) + "\n\n"
             f"## EXTRACTED EQUATIONS\n{eq_digest or 'None explicitly extracted'}\n\n"
-            f"## EXTRACTED TABLES\n{tbl_digest or 'No numeric benchmark tables extracted — DO NOT fabricate numbers; use matrix_grid or scaling_curve instead.'}\n\n"
+            f"## EXTRACTED TABLES\n{tbl_digest or 'No numeric benchmark tables extracted — DO NOT fabricate numbers; use key_takeaways instead.'}\n\n"
             + (f"## PRIOR TEARDOWN NOTES\n{teardown_digest}\n\n" if teardown_digest else "")
             + "Return ONLY the JSON storyboard object."
         )
@@ -541,303 +432,165 @@ class StoryboardDirector:
         target_duration_sec: int = 120,
         style_preset: StylePreset = "3b1b_dark",
     ) -> VideoStoryboard:
-        """Zero-LLM deterministic visual storyboard built from sanitized ParsedPaper artifacts."""
-        abs_sents = _split_clean_sentences(paper.sections.get("Abstract", ""))
-        intro_sents = _split_clean_sentences(paper.sections.get("Introduction", ""))
-        method_sents = _split_clean_sentences(paper.sections.get("Methodology", ""))
-        exp_sents = _split_clean_sentences(paper.sections.get("Experiments & Benchmarks", ""))
-        concl_sents = _split_clean_sentences(
-            paper.sections.get("Conclusion", "") or paper.sections.get("Limitations", "")
-        )
+        """
+        Draft storyboard without a model. Everything it says or labels is the paper's own text
+        or table values; a scene is left out when the paper has nothing for it.
+        """
+        def sentences(section: str) -> list[str]:
+            return _split_clean_sentences(paper.sections.get(section, ""))
 
-        # Scene 1: Concept Split (Problem bottleneck vs Proposed breakthrough)
-        hook_s1 = (
-            abs_sents[0]
-            if abs_sents
-            else (intro_sents[0] if intro_sents else f"{paper.title} addresses a core efficiency bottleneck.")
-        )
-        hook_s2 = (
-            abs_sents[1]
-            if len(abs_sents) > 1
-            else (abs_sents[0] if abs_sents else "The paper introduces a targeted architectural optimization.")
-        )
-        hook_s3 = abs_sents[2] if len(abs_sents) > 2 else ""
-
-        left_pt1 = _shorten_words(hook_s1, max_words=6, max_chars=44) or "Existing bottleneck"
-        right_pt1 = _shorten_words(hook_s2, max_words=6, max_chars=44) or "Proposed optimization"
-        concept_split = ConceptSplitSpec(
-            left=SplitSide(
-                heading="Existing Bottleneck",
-                badge="Bottleneck",
-                items=[
-                    left_pt1,
-                    _shorten_words(intro_sents[0], 6, 44) if intro_sents else "High memory / compute cost",
-                ],
-            ),
-            right=SplitSide(
-                heading="Proposed Method",
-                badge="This Paper",
-                items=[
-                    right_pt1,
-                    _shorten_words(hook_s3, 6, 44) if hook_s3 else "Structured hardware fit",
-                ],
-            ),
-            transform_label="Core Shift",
-        )
-        scene1_beats = [
-            VisualBeat(
-                narration=trim_to_sentence_budget(hook_s1, max_words=28),
-                visual_cue="Reveal existing bottleneck on left panel",
-                focus="left",
-            ),
-            VisualBeat(
-                narration=trim_to_sentence_budget(" ".join(x for x in (hook_s2, hook_s3) if x), max_words=32),
-                visual_cue="Animate shift into proposed method on right",
-                focus="right",
-            ),
-        ]
-
-        # Scene 2: System Architecture & Animated Dataflow Packets
-        flow_nodes, flow_edges = _derive_methodology_flow(paper)
-        arch_b1 = (
-            trim_to_sentence_budget(method_sents[0], max_words=26)
-            if method_sents
-            else f"The pipeline transforms inputs cleanly through {flow_nodes[0].label} and {flow_nodes[1].label}."
-        )
-        arch_b2 = (
-            trim_to_sentence_budget(method_sents[1], max_words=28)
-            if len(method_sents) > 1
-            else f"Data then flows into {flow_nodes[-2].label} before final storage in {flow_nodes[-1].label}."
-        )
-        scene2_beats = [
-            VisualBeat(narration=arch_b1, visual_cue="Build pipeline blocks left-to-right", focus="nodes"),
-            VisualBeat(narration=arch_b2, visual_cue="Stream glowing packets along stage arrows", focus="packets"),
-        ]
-
-        # Scene 3: Equation Walkthrough with Symbol Intuition Pills
-        eq_list = [eq.latex.strip() for eq in paper.equations[:1] if eq.latex.strip()]
-        if not eq_list:
-            eq_list = [r"y = f_{\theta}(x)"]
-        raw_paper_prose = " ".join([paper.sections.get("Methodology", ""), paper.sections.get("Introduction", "")])
-        eq_steps = _extract_equation_steps(eq_list[0], raw_paper_prose)
-        eq_sent = next(
-            (s for s in method_sents if any(tok in s.lower() for tok in ("norm", "project", "rotat", "quant", "comput", "scal", "loss", "equat"))),
-            method_sents[0] if method_sents else f"{paper.title} formalizes its core mapping mathematically.",
-        )
-        eq_b1 = trim_to_sentence_budget(eq_sent, max_words=26)
-        sym_summary = ", ".join(f"{st.symbol} captures {st.meaning.lower()}" for st in eq_steps[:2])
-        eq_b2 = trim_to_sentence_budget(
-            f"Breaking down the key terms: {sym_summary}.",
-            max_words=28,
-        )
-        scene3_beats = [
-            VisualBeat(narration=eq_b1, visual_cue="Write core equation cleanly", focus="equation"),
-            VisualBeat(narration=eq_b2, visual_cue="Spotlight symbol breakdown cards", focus="steps"),
-        ]
-
-        # Scene 4: Real Benchmarks (STRICTLY grounded) OR Matrix Grid / Scaling Curve
-        charts = PaperAnalyzer.extract_structured_benchmarks(paper)
-        chart_items: list[ChartDatum] = []
-        chart_title = ""
-        if charts:
-            first_chart = charts[0]
-            chart_title = _shorten_words(str(first_chart.get("caption", "Benchmark Comparison")), max_words=9, max_chars=75)
-            metric_cols = list(first_chart.get("metric_columns", []))  # type: ignore[arg-type]
-            if metric_cols:
-                m_col = str(metric_cols[0])
-                rows = list(first_chart.get("rows", []))  # type: ignore[arg-type]
-                for idx, row in enumerate(rows[:5]):
-                    if isinstance(row, dict) and m_col in row:
-                        chart_items.append(
-                            ChartDatum(
-                                label=_shorten_words(str(row.get("label", f"Row {idx+1}")), 4, 24) or f"Row {idx+1}",
-                                value=float(row[m_col]),
-                                highlight=(idx == len(rows[:5]) - 1),
-                            )
-                        )
-
-        if chart_items:
-            best_item = max(chart_items, key=lambda c: c.value)
-            first_item = chart_items[0]
-            s4_kind: VisualKind = "benchmark_bars"
-            s4_beat_type: BeatType = "benchmark"
-            s4_title = "Measured Benchmark Results"
-            s4_subtitle = chart_title or "Real extracted evaluation metrics"
-            s4_beats = [
-                VisualBeat(
-                    narration=trim_to_sentence_budget(
-                        f"Evaluating {chart_title or 'the benchmark results'} shows {best_item.label} reaching {best_item.value:g} compared to {first_item.label} at {first_item.value:g}.",
-                        max_words=30,
-                    ),
-                    visual_cue="Grow comparison bars smoothly",
-                    focus="bars",
-                ),
-                VisualBeat(
-                    narration=trim_to_sentence_budget(
-                        exp_sents[0] if exp_sents else "Every metric on this chart comes directly from the reported table.",
-                        max_words=28,
-                    ),
-                    visual_cue="Highlight winning margin",
-                    focus="highlight",
-                ),
+        def say(texts: list[str], cues: tuple[str, str]) -> list[VisualBeat]:
+            return [
+                VisualBeat(narration=trim_to_sentence_budget(t, max_words=30), visual_cue=cue, focus=f"beat_{i}")
+                for i, (t, cue) in enumerate(zip(texts, cues, strict=False), start=1)
             ]
-            s4_visual = SceneVisualSpec(
-                visual_kind=s4_kind,
-                chart_title=chart_title,
-                chart_items=chart_items,
+
+        def points(texts: list[str]) -> list[str]:
+            short = (_shorten_words(t, max_words=11, max_chars=74) for t in texts)
+            return list(dict.fromkeys(t for t in short if t))
+
+        scenes: list[StoryboardScene] = []
+
+        def add(
+            beat_type: BeatType,
+            title: str,
+            subtitle: str,
+            beats: list[VisualBeat],
+            citation: str,
+            visual: SceneVisualSpec,
+        ) -> None:
+            scenes.append(
+                StoryboardScene(
+                    scene_id=f"scene_{len(scenes) + 1}",
+                    beat_type=beat_type,
+                    title=title,
+                    subtitle=subtitle,
+                    narration=" ".join(b.narration for b in beats),
+                    beats=beats,
+                    duration_sec=14.0,
+                    citations=[citation],
+                    visual=visual,
+                )
+            )
+
+        # Scene 1: what came before, against the first sentence where the authors say "we"
+        abstract = sentences("Abstract") or sentences("Introduction") or [f"{paper.title}."]
+        ours = next(
+            (i for i, t in enumerate(abstract) if i and re.search(r"\b(we|our|this (?:paper|work))\b", t, re.IGNORECASE)),
+            None,
+        )
+        opening = [abstract[0], abstract[ours]] if ours else abstract[:2]
+        if ours:
+            hook = SceneVisualSpec(
+                visual_kind="concept_split",
+                concept_split=ConceptSplitSpec(
+                    left=SplitSide(heading="Background", badge="Before", items=points(abstract[:ours])[:2]),
+                    right=SplitSide(heading="This Paper", badge="Proposed", items=points(abstract[ours:])[:2]),
+                    transform_label="This paper",
+                ),
             )
         else:
-            # No cleanly parsed table -> use dynamic Matrix Grid or Scaling Curve (NEVER fake numbers!)
-            matrix_spec = _derive_domain_matrix_spec(paper)
-            domain_blob = f"{paper.title} {paper.sections.get('Abstract', '')} {paper.sections.get('Methodology', '')}".lower()
-            use_matrix = any(k in domain_blob for k in ("kv", "quantiz", "matrix", "tensor", "attention", "cache", "nvm", "tile", "prune"))
-            if use_matrix:
-                s4_kind = "matrix_grid"
-                s4_beat_type = "ablation"
-                s4_title = matrix_spec.title
-                s4_subtitle = f"{matrix_spec.row_label} by {matrix_spec.col_label} structural transform"
-                s4_beats = [
-                    VisualBeat(
-                        narration=trim_to_sentence_budget(
-                            f"Looking at the two-dimensional representation across {matrix_spec.row_label.lower()} and {matrix_spec.col_label.lower()}, {matrix_spec.before_caption.lower()}.",
-                            max_words=28,
-                        ),
-                        visual_cue="Populate tensor matrix with bottleneck hotspots",
-                        focus="before",
-                    ),
-                    VisualBeat(
-                        narration=trim_to_sentence_budget(
-                            f"Applying the method transforms those entries so {matrix_spec.after_caption.lower()}.",
-                            max_words=26,
-                        ),
-                        visual_cue="Morph grid into compact uniform cells",
-                        focus="after",
-                    ),
-                ]
-                s4_visual = SceneVisualSpec(visual_kind=s4_kind, matrix_grid=matrix_spec)
-            else:
-                scaling_spec = ScalingCurveSpec(
-                    title="Structural Scaling Advantage",
-                    x_label="Sequence / Scale",
-                    y_label="Resource Cost",
-                    series=[
-                        CurveSeries(label="Dense Baseline", kind="quadratic", highlight=False),
-                        CurveSeries(label="Proposed Method", kind="linear", highlight=True),
-                    ],
-                )
-                s4_kind = "scaling_curve"
-                s4_beat_type = "ablation"
-                s4_title = "Structural Scaling Advantage"
-                s4_subtitle = "How resource growth diverges as context scales"
-                s4_beats = [
-                    VisualBeat(
-                        narration=trim_to_sentence_budget(
-                            "As sequence length grows, unconstrained baselines climb steeply and saturate memory bandwidth.",
-                            max_words=24,
-                        ),
-                        visual_cue="Plot steep baseline curve",
-                        focus="baseline",
-                    ),
-                    VisualBeat(
-                        narration=trim_to_sentence_budget(
-                            exp_sents[0] if exp_sents else "The proposed formulation keeps resource growth bounded cleanly across long contexts.",
-                            max_words=26,
-                        ),
-                        visual_cue="Trace flatter proposed curve",
-                        focus="proposed",
-                    ),
-                ]
-                s4_visual = SceneVisualSpec(visual_kind=s4_kind, scaling_curve=scaling_spec)
+            hook = SceneVisualSpec(visual_kind="key_takeaways", bullet_points=points(abstract[:3]))
+        add(
+            "hook",
+            "What This Paper Is About",
+            _shorten_words(paper.title, 10, 78),
+            say(opening, ("Reveal the background", "Reveal this paper")),
+            "Abstract" if "Abstract" in paper.sections else "Introduction",
+            hook,
+        )
 
-        # Scene 5: Verdict & Practical Takeaways
-        takeaways: list[str] = []
-        for s in (concl_sents[:2] or exp_sents[:2] or abs_sents[-2:]):
-            short = _shorten_words(s, max_words=11, max_chars=74)
-            if short and short not in takeaways:
-                takeaways.append(short)
-        if len(takeaways) < 2:
-            takeaways.append(f"Grounded in {paper.page_count} pages and {len(paper.equations)} extracted equations")
-
-        v_s1 = concl_sents[0] if concl_sents else (exp_sents[0] if exp_sents else f"{paper.title} demonstrates a cleaner structural trade-off.")
-        v_s2 = concl_sents[1] if len(concl_sents) > 1 else "Inspect the extracted equations and hardware assumptions before deploying at scale."
-        scene5_beats = [
-            VisualBeat(narration=trim_to_sentence_budget(v_s1, max_words=26), visual_cue="Reveal key verdict takeaways", focus="cards"),
-            VisualBeat(narration=trim_to_sentence_budget(v_s2, max_words=26), visual_cue="Highlight deployment bottom line", focus="callout"),
-        ]
-
-        scenes = [
-            StoryboardScene(
-                scene_id="scene_1",
-                beat_type="hook",
-                title="Core Problem & Breakthrough",
-                subtitle=_shorten_words(paper.title, 10, 78),
-                narration=" ".join(b.narration for b in scene1_beats),
-                beats=scene1_beats,
-                duration_sec=14.0,
-                citations=["Abstract"] if "Abstract" in paper.sections else ["Sec. 1"],
-                visual=SceneVisualSpec(
-                    visual_kind="concept_split",
-                    concept_split=concept_split,
-                    callout="Shift from memory bottleneck to structured representation.",
-                ),
-            ),
-            StoryboardScene(
-                scene_id="scene_2",
-                beat_type="architecture",
-                title="Pipeline & Dataflow Stages",
-                subtitle="How representations move through the system",
-                narration=" ".join(b.narration for b in scene2_beats),
-                beats=scene2_beats,
-                duration_sec=14.0,
-                citations=["Methodology"] if "Methodology" in paper.sections else ["Sec. 2"],
-                visual=SceneVisualSpec(
+        # Scene 2: the method, under the paper's own headings
+        method = sentences("Methodology")
+        if method:
+            headings = _method_headings(paper)
+            if len(headings) >= 2:
+                nodes = [FlowNode(id=f"s{i}", label=h) for i, h in enumerate(headings, start=1)]
+                method_visual = SceneVisualSpec(
                     visual_kind="dataflow_packets",
-                    flow_nodes=flow_nodes,
-                    flow_edges=flow_edges,
-                ),
-            ),
-            StoryboardScene(
-                scene_id="scene_3",
-                beat_type="equation",
-                title="Mathematical Mechanism",
-                subtitle="Step-by-step term intuition",
-                narration=" ".join(b.narration for b in scene3_beats),
-                beats=scene3_beats,
-                duration_sec=14.0,
-                citations=[f"Eq. {paper.equations[0].label}"] if paper.equations else ["Methodology"],
-                visual=SceneVisualSpec(
-                    visual_kind="equation_walkthrough",
-                    equations=eq_list,
-                    equation_steps=eq_steps,
-                ),
-            ),
-            StoryboardScene(
-                scene_id="scene_4",
-                beat_type=s4_beat_type,
-                title=s4_title,
-                subtitle=s4_subtitle,
-                narration=" ".join(b.narration for b in s4_beats),
-                beats=s4_beats,
-                duration_sec=14.0,
-                citations=[paper.tables[0].table_id] if paper.tables else ["Evaluation"],
-                visual=s4_visual,
-            ),
-            StoryboardScene(
-                scene_id="scene_5",
-                beat_type="verdict",
-                title="Engineering Verdict",
-                subtitle="Key deployment takeaways",
-                narration=" ".join(b.narration for b in scene5_beats),
-                beats=scene5_beats,
-                duration_sec=12.0,
-                citations=["Conclusion"] if "Conclusion" in paper.sections else ["Summary"],
-                visual=SceneVisualSpec(
-                    visual_kind="key_takeaways",
-                    bullet_points=takeaways,
-                    callout=_shorten_words(v_s2, 14, 110) or "All claims linked directly to parsed sections.",
-                ),
-            ),
-        ]
+                    flow_nodes=nodes,
+                    flow_edges=[FlowEdge(src=a.id, dst=b.id) for a, b in zip(nodes, nodes[1:], strict=False)],
+                )
+            else:
+                method_visual = SceneVisualSpec(visual_kind="key_takeaways", bullet_points=points(method[:3]))
+            add(
+                "architecture",
+                "How The Method Is Laid Out",
+                "Section titles from the paper, in order",
+                say(method[:2], ("Reveal the headings in order", "Move along the headings")),
+                "Methodology",
+                method_visual,
+            )
+
+        # Scene 3: the first equation, with symbol meanings only where the paper states them
+        equation = next((eq for eq in paper.equations if eq.latex.strip()), None)
+        if equation:
+            prose = " ".join(paper.sections.get(k, "") for k in ("Methodology", "Introduction"))
+            latex = equation.latex.strip()
+            steps = _extract_equation_steps(latex, prose)
+            name = f"Equation {equation.label}" if equation.label else "The first equation in the paper"
+            lines = [f"{name}, as printed in the paper."]
+            if steps:
+                lines.append("Here, " + ", and ".join(f"{st.symbol} is {st.meaning}" for st in steps) + ".")
+            add(
+                "equation",
+                "A Key Equation",
+                name,
+                say(lines, ("Write the equation", "Show what each symbol means")),
+                f"Eq. {equation.label}" if equation.label else equation.section,
+                SceneVisualSpec(visual_kind="equation_walkthrough", equations=[latex], equation_steps=steps),
+            )
+
+        # Scene 4: a table that was read cleanly, or what the authors say about their experiments
+        experiments = sentences("Experiments & Benchmarks")
+        charts = PaperAnalyzer.extract_structured_benchmarks(paper)
+        if charts:
+            chart = charts[0]
+            metric = str(chart["metric_columns"][0])  # type: ignore[index]
+            rows = [r for r in chart["rows"] if metric in r][:5]  # type: ignore[attr-defined]
+            items = [
+                ChartDatum(
+                    label=_shorten_words(str(r["label"]), 4, 24) or f"Row {i}",
+                    value=float(r[metric]),
+                    highlight=(i == len(rows)),
+                )
+                for i, r in enumerate(rows, start=1)
+            ]
+            source = _printed_table_name(chart)
+            # Say what the table says. Whether higher is better depends on the metric.
+            values = f"{items[0].label} at {items[0].value:g}"
+            if len(items) > 1:
+                values += f" and {items[-1].label} at {items[-1].value:g}"
+            add(
+                "benchmark",
+                "Results Reported In The Paper",
+                f"{metric}, {source}",
+                say([f"For {metric}, the paper reports {values}.", *experiments[:1]], ("Grow the bars", "Hold the chart")),
+                source,
+                SceneVisualSpec(visual_kind="benchmark_bars", chart_title=metric, chart_items=items),
+            )
+        elif experiments:
+            add(
+                "ablation",
+                "What The Experiments Cover",
+                "From the paper's experiments section",
+                say(experiments[:2], ("Reveal the first point", "Reveal the next point")),
+                "Experiments",
+                SceneVisualSpec(visual_kind="key_takeaways", bullet_points=points(experiments[:3])),
+            )
+
+        # Scene 5: the authors' own conclusion
+        closing_section = "Conclusion" if sentences("Conclusion") else "Limitations"
+        closing = sentences(closing_section)
+        if closing:
+            add(
+                "verdict",
+                "What The Authors Conclude",
+                f"From the paper's {closing_section.lower()} section",
+                say(closing[:2], ("Reveal the first point", "Reveal the next point")),
+                closing_section,
+                SceneVisualSpec(visual_kind="key_takeaways", bullet_points=points(closing[:3])),
+            )
 
         sb = VideoStoryboard(
             paper_title=paper.title[:220],

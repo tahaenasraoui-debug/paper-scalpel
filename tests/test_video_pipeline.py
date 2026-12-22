@@ -56,7 +56,7 @@ def _demo_paper() -> ParsedPaper:
 def test_heuristic_and_llm_storyboard_generation() -> None:
     paper = _demo_paper()
     heuristic = StoryboardDirector.build_heuristic_storyboard(paper)
-    assert len(heuristic.scenes) == 5
+    assert len(heuristic.scenes) == 4  # the sample paper has no conclusion to quote
     assert heuristic.scenes[3].visual.chart_items[1].value == 81.2
 
     mock_engine = MagicMock()
@@ -258,10 +258,9 @@ def test_heuristic_without_tables_never_fabricates_benchmark_numbers() -> None:
     )
     sb = StoryboardDirector.build_heuristic_storyboard(paper)
     assert sb.generation_mode == "heuristic"
-    assert len(sb.scenes) == 5
-    # Must never emit hardcoded fake 70.0 / 78.5 numbers
-    assert sb.scenes[3].visual.chart_items == []
-    assert sb.scenes[3].visual.visual_kind == "matrix_grid"
+    # No experiments section and no table: no results scene at all
+    assert [sc.beat_type for sc in sb.scenes] == ["hook", "architecture", "equation", "verdict"]
+    assert all(sc.visual.chart_items == [] for sc in sb.scenes)
     assert len(sb.scenes[0].beats) >= 2
 
 
@@ -339,3 +338,14 @@ def test_section_titles_do_not_leak_into_draft_narration() -> None:
     board = StoryboardDirector.build_heuristic_storyboard(paper)
     assert not any(sc.narration.startswith("Abstract") for sc in board.scenes)
     assert any("Foundation models are now very large." in sc.narration for sc in board.scenes)
+
+
+def test_draft_storyboard_only_says_what_the_paper_says() -> None:
+    paper = _demo_paper()
+    source = " ".join(sanitize_for_tts(t) for t in paper.sections.values())
+    for scene in StoryboardDirector.build_heuristic_storyboard(paper).scenes:
+        assert scene.visual.matrix_grid is None and scene.visual.scaling_curve is None
+        if scene.beat_type in ("equation", "benchmark"):
+            continue
+        for beat in scene.beats:
+            assert beat.narration.rstrip(".") in source
