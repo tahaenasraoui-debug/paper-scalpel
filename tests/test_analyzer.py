@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 from unittest.mock import MagicMock, patch
 
-from analyzer import AnalysisModule, PaperAnalyzer
-from llm_engine import ExecutionStrategy, HybridLLMEngine, LLMConfig, ProviderMode
-from parser import ExtractedTable, ParsedPaper, estimate_tokens
+from paper_scalpel.analyzer import AnalysisModule, PaperAnalyzer
+from paper_scalpel.llm_engine import ExecutionStrategy, HybridLLMEngine, LLMConfig, ProviderMode
+from paper_scalpel.models import ExtractedTable, ParsedPaper
+from paper_scalpel.parser import estimate_tokens
 
 
 def _build_sample_paper(scale: int = 1) -> ParsedPaper:
@@ -77,7 +78,7 @@ def _make_engine(
         max_output_tokens=max_output_tokens,
         execution_strategy=strategy,
     )
-    with patch("llm_engine.OpenAI"):
+    with patch("paper_scalpel.llm_engine.OpenAI"):
         return HybridLLMEngine(cfg)
 
 
@@ -202,3 +203,37 @@ def test_exports_markdown_and_json() -> None:
     assert parsed["metadata"]["title"] == paper.title
     assert parsed["analysis_modules"]["executive_summary"] == "Core delta summary [Sec. 1]."
     assert parsed["metadata"]["extracted_table_count"] == 1
+
+
+def _table(markdown: str) -> ExtractedTable:
+    return ExtractedTable("Table-1", 1, "Results", markdown, 0, 0)
+
+
+def test_charts_skip_columns_that_do_not_say_what_they_measure() -> None:
+    paper = ParsedPaper(title="T", authors_or_header="", page_count=1, raw_markdown="", cleaned_markdown="")
+    paper.tables = [
+        _table("|Col1|Col2|Col17|\n|---|---|---|\n|t|a|9|\n|s|b|2|"),
+        _table("|Model|acc|acc|BLEU|\n|---|---|---|---|\n|Base|1.5|2.5|27.3|\n|Big|3.5|4.5|28.4|"),
+    ]
+    charts = PaperAnalyzer.extract_structured_benchmarks(paper)
+    assert [c["metric_columns"] for c in charts] == [["BLEU"]]
+
+
+def test_charts_skip_rows_the_pdf_reader_merged_together() -> None:
+    paper = ParsedPaper(title="T", authors_or_header="", page_count=1, raw_markdown="", cleaned_markdown="")
+    paper.tables = [
+        _table(
+            "|Model|ppl|acc|\n|---|---|---|\n"
+            "|Hybrid H3-130 Pythia-160M Mamba-130M|29.64 NeoX 10.56|25.77 33.0 44.3|\n"
+            "|Pythia-1B Mamba-790M|NeoX 7.82 NeoX 7.33|56.1 62.7|"
+        ),
+        _table("|Accuracy|Length|\\n|---|---|\\n|104 Sequenc|105|"),
+        _table(
+            "|Model|Params|acc|\n|---|---|---|\n"
+            "|Base|1,234|81.5 ± 0.2|\n|Ours|**980**|84.1%|\n|A B|1 2|3 4|"
+        ),
+    ]
+    charts = PaperAnalyzer.extract_structured_benchmarks(paper)
+    assert [c["rows"] for c in charts] == [
+        [{"label": "Base", "Params": 1234.0, "acc": 81.5}, {"label": "Ours", "Params": 980.0, "acc": 84.1}]
+    ]

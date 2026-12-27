@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 
-from llm_engine import (
+from paper_scalpel.llm_engine import (
     ExecutionStrategy,
     HybridLLMEngine,
     LLMConfig,
@@ -27,7 +29,7 @@ def test_llm_config_is_local_and_strategy_resolution() -> None:
         num_ctx=16384,
     )
     assert local_cfg.is_local is True
-    with patch("llm_engine.OpenAI"):
+    with patch("paper_scalpel.llm_engine.OpenAI"):
         engine = HybridLLMEngine(local_cfg)
     assert engine.resolve_execution_strategy(paper_tokens=2000) == ExecutionStrategy.SECTION_ROUTED
 
@@ -39,7 +41,7 @@ def test_llm_config_is_local_and_strategy_resolution() -> None:
         num_ctx=128000,
     )
     assert cloud_cfg.is_local is False
-    with patch("llm_engine.OpenAI"):
+    with patch("paper_scalpel.llm_engine.OpenAI"):
         cloud_engine = HybridLLMEngine(cloud_cfg)
     assert cloud_engine.resolve_execution_strategy(paper_tokens=15000) == ExecutionStrategy.FULL_CONTEXT
     assert cloud_engine.resolve_execution_strategy(paper_tokens=100000) == ExecutionStrategy.SECTION_ROUTED
@@ -50,52 +52,62 @@ def test_llm_config_is_local_and_strategy_resolution() -> None:
         model_name="qwen2.5:7b-instruct",
         execution_strategy=ExecutionStrategy.FULL_CONTEXT,
     )
-    with patch("llm_engine.OpenAI"):
+    with patch("paper_scalpel.llm_engine.OpenAI"):
         explicit_engine = HybridLLMEngine(explicit_cfg)
     assert explicit_engine.resolve_execution_strategy(paper_tokens=50000) == ExecutionStrategy.FULL_CONTEXT
 
 
-def test_deepseek_r1_reasoning_content_separated_from_final_output() -> None:
-    cfg = LLMConfig(
+def _ollama_config(model: str = "qwen2.5:7b-instruct", num_ctx: int = 16384) -> LLMConfig:
+    return LLMConfig(
         provider_mode=ProviderMode.LOCAL_OLLAMA,
         base_url="http://localhost:11434/v1",
-        model_name="deepseek-r1:8b",
-        num_ctx=16384,
+        model_name=model,
+        num_ctx=num_ctx,
         max_output_tokens=2048,
     )
-    mock_chunks = [
-        _make_chunk(reasoning_content="Let me inspect Eq. 3 first. "),
-        _make_chunk(reasoning_content="Now check Table 2 deltas."),
-        _make_chunk(content="### 1. Problem Statement\n"),
-        _make_chunk(content="Memory bandwidth limits decoding [Sec. 3.1]."),
-    ]
 
-    with patch("llm_engine.OpenAI") as mock_openai:
-        mock_client = MagicMock()
-        mock_client.chat.completions.create.return_value = iter(mock_chunks)
-        mock_openai.return_value = mock_client
 
-        engine = HybridLLMEngine(cfg)
-        reasoning_buf: list[str] = []
-        output_pieces = list(
-            engine.stream_completion(
-                system_prompt="sys",
-                user_prompt="usr",
-                reasoning_buffer=reasoning_buf,
-            )
-        )
+def _fake_ollama(monkeypatch: pytest.MonkeyPatch, status: int, lines: list[dict]) -> list[dict]:
+    """Answers `httpx.stream` like Ollama's /api/chat and records what was requested."""
+    seen: list[dict] = []
 
-        final_report = "".join(output_pieces)
-        assert "Let me inspect Eq. 3" not in final_report
-        assert "Table 2 deltas" not in final_report
-        assert final_report == "### 1. Problem Statement\nMemory bandwidth limits decoding [Sec. 3.1]."
-        assert engine.last_reasoning_content == "Let me inspect Eq. 3 first. Now check Table 2 deltas."
-        assert "".join(reasoning_buf) == engine.last_reasoning_content
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append({"url": str(request.url), **json.loads(request.content)})
+        return httpx.Response(status, text="\n".join(json.dumps(ln) for ln in lines))
 
-        # Verify Ollama extra_body num_ctx injection
-        call_kwargs = mock_client.chat.completions.create.call_args.kwargs
-        assert call_kwargs["extra_body"]["options"]["num_ctx"] == 16384
-        assert call_kwargs["max_tokens"] == 2048
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr("paper_scalpel.llm_engine.httpx.stream", client.stream)
+    return seen
+
+
+def test_ollama_uses_the_native_api_so_the_context_size_applies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen = _fake_ollama(
+        monkeypatch,
+        200,
+        [
+            {"message": {"thinking": "Inspect Eq. 3. "}},
+            {"message": {"content": "Bandwidth limits "}},
+            {"message": {"content": "decoding [Sec. 3.1]."}, "done": True},
+        ],
+    )
+    engine = HybridLLMEngine(_ollama_config(num_ctx=8192))
+    reasoning: list[str] = []
+    out = "".join(engine.stream_completion("sys", "usr", reasoning_buffer=reasoning))
+
+    assert out == "Bandwidth limits decoding [Sec. 3.1]."
+    assert engine.last_reasoning_content == "".join(reasoning) == "Inspect Eq. 3. "
+    assert seen[0]["url"] == "http://localhost:11434/api/chat"
+    assert seen[0]["options"]["num_ctx"] == 8192
+    assert seen[0]["options"]["num_predict"] == 2048
+
+
+def test_ollama_images_are_sent_as_raw_base64(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _fake_ollama(monkeypatch, 200, [{"message": {"content": "ok"}, "done": True}])
+    engine = HybridLLMEngine(_ollama_config("moondream"))
+    assert engine.complete_with_images("sys", "look", ["data:image/png;base64,QUJD"]) == "ok"
+    assert seen[0]["messages"][1] == {"role": "user", "content": "look", "images": ["QUJD"]}
 
 
 def test_stream_completion_events_yields_tagged_channels_and_max_tokens_override() -> None:
@@ -111,7 +123,7 @@ def test_stream_completion_events_yields_tagged_channels_and_max_tokens_override
         _make_chunk(content="Final answer"),
     ]
 
-    with patch("llm_engine.OpenAI") as mock_openai:
+    with patch("paper_scalpel.llm_engine.OpenAI") as mock_openai:
         mock_client = MagicMock()
         mock_client.chat.completions.create.return_value = iter(mock_chunks)
         mock_openai.return_value = mock_client
@@ -142,7 +154,7 @@ def test_stream_completion_resets_reasoning_between_calls() -> None:
         api_key="sk-test",
     )
 
-    with patch("llm_engine.OpenAI") as mock_openai:
+    with patch("paper_scalpel.llm_engine.OpenAI") as mock_openai:
         mock_client = MagicMock()
         mock_client.chat.completions.create.side_effect = [
             iter([_make_chunk(reasoning_content="old thought"), _make_chunk(content="first")]),
@@ -160,11 +172,11 @@ def test_stream_completion_resets_reasoning_between_calls() -> None:
 
 def test_stream_completion_wraps_errors_in_runtime_error() -> None:
     cfg = LLMConfig(
-        provider_mode=ProviderMode.LOCAL_OLLAMA,
-        base_url="http://localhost:11434/v1",
+        provider_mode=ProviderMode.LOCAL_LLAMACPP,
+        base_url="http://localhost:8080/v1",
         model_name="qwen2.5:7b-instruct",
     )
-    with patch("llm_engine.OpenAI") as mock_openai:
+    with patch("paper_scalpel.llm_engine.OpenAI") as mock_openai:
         mock_client = MagicMock()
         mock_client.chat.completions.create.side_effect = ValueError("boom")
         mock_openai.return_value = mock_client
@@ -175,7 +187,7 @@ def test_stream_completion_wraps_errors_in_runtime_error() -> None:
 
 
 def test_check_endpoint_and_list_models() -> None:
-    with patch("llm_engine.OpenAI") as mock_openai:
+    with patch("paper_scalpel.llm_engine.OpenAI") as mock_openai:
         mock_client = MagicMock()
         mock_client.models.list.return_value = SimpleNamespace(
             data=[SimpleNamespace(id="z-model"), SimpleNamespace(id="a-model")]
@@ -187,8 +199,19 @@ def test_check_endpoint_and_list_models() -> None:
         assert models == ["a-model", "z-model"]
         assert "2 models" in msg
 
-    with patch("llm_engine.OpenAI", side_effect=OSError("connection refused")):
+    with patch("paper_scalpel.llm_engine.OpenAI", side_effect=OSError("connection refused")):
         ok, models, msg = HybridLLMEngine.check_endpoint_and_list_models("http://localhost:11434/v1")
         assert ok is False
         assert models == []
         assert "Endpoint check failed" in msg
+
+
+def test_ollama_404_error_suggests_available_models(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_ollama(monkeypatch, 404, [{"error": "model not found"}])
+    with patch("paper_scalpel.llm_engine.OpenAI") as mock_openai:
+        mock_openai.return_value.models.list.return_value = SimpleNamespace(
+            data=[SimpleNamespace(id="qwen2.5:7b"), SimpleNamespace(id="llama3.2:1b")]
+        )
+        engine = HybridLLMEngine(_ollama_config())
+        with pytest.raises(RuntimeError, match="Available models on this server: llama3.2:1b, qwen2.5:7b"):
+            list(engine.stream_completion("sys", "usr"))

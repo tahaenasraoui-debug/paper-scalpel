@@ -13,8 +13,23 @@ env/
 .env
 .env.local
 
-# Local/uploaded PDFs
+# Local/uploaded PDFs & local workspace storage
 *.pdf
+.scalpel_data/
+
+# Video / audio render artifacts (allow docs/assets/ explicitly if tracked)
+*.mp4
+*.webm
+*.srt
+*.wav
+*.mp3
+!docs/assets/**
+media/
+
+# Frontend build & dependencies
+frontend/node_modules/
+frontend/dist/
+paper_scalpel/static/
 
 # Test, lint & coverage caches
 .pytest_cache/
